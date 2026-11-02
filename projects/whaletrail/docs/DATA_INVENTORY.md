@@ -3,7 +3,7 @@
 本文件回答一个问题：**我们的数据从哪来、多久刷一次、落在哪、谁在用、现在有没有断**。
 （口径与不变量见 `ARCHITECTURE.md`；机器与端口见 `ENVIRONMENT.md`；运维步骤见 `DEPLOY.md`。）
 
-最后核对：2026-10-09。
+最后核对：2026-11-02。
 
 ## 每交易日（系统 crontab，Mac mini）
 
@@ -35,6 +35,7 @@
 | 资产 | 来源 | 触发 | 落库 | 现在 |
 |------|------|------|------|------|
 | 美股 5m 盘中扫描 | yfinance | launchd `ai.whaletrail-live`，每 10 分钟（仅美股时段） | `results/paper_live_state.json`（看板黄金 paper 页读它）；Telegram 推送已停用 | 运行中 |
+| A股全市场 10 分钟 K | 新浪批量快照 + 分钟 kline | launchd `ai.whaletrail-minute`（KeepAlive；交易时段每分钟，15:00 后校准 + prune） | `minute_kline`：全市场 10 分钟 OHLCV（盘中 snapshot 近似，收盘 kline 校准），**只留 5 个交易日**；状态 `results/minute-status.json` | 最新 2026-11-02，5,217 只 / 125,199 行 |
 | A股 paper + watchlist 快照 | tvscreener 直连 | OpenClaw cron `whaletrail-ashare`，工作日 15:30 | `quote_snapshots` → Telegram | 最新 2026-09-29 15:30 |
 
 ## 手动（没有排程）

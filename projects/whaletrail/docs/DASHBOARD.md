@@ -1,7 +1,7 @@
 # WhaleTrail Dashboard — 看板设计 / 运维笔记
 
 > 暗色交易终端风（Bloomberg / Fortress 参考）  
-> 更新：2026-09-28
+> 更新：2026-11-02
 
 看板是 **只读监控面**，不是下单台，不写策略。数据来自 `results/` 与 SQLite；缺文件就空状态，不编数字。样式必须保持暗色 + 金色强调，不要退回默认浅色 Streamlit。没有顶栏切换。打开 `/` 是相似选股；其他页靠地址参数。侧栏隐藏。
 
@@ -15,16 +15,16 @@
 | 主题 | `.streamlit/config.toml`（`base = dark`，`primaryColor = #e6b450`） |
 | 端口 | 生产 `:8766`（公网 nginx `:80` `/`）；预发 `:8768`（公网 nginx `:80` `/stage/`）。两进程都在 Mac mini |
 | 入口 | 生产 `http://139.224.244.214/`；预发 `http://139.224.244.214/stage/`。本机转发兜底 `http://localhost:8766/` |
-| 导航 | 无顶栏。`/` 为相似选股。`?page=gold\|ashare\|similar\|boards\|arena` 打开对应页。不按 UA 分端 |
+| 导航 | 无顶栏。`/` 为相似选股。`?page=gold\|ashare\|similar\|boards\|arena\|minute` 打开对应页。不按 UA 分端 |
 | 角色 | 人看的 UI。Telegram / OpenClaw 不在主路径（进程照常跑） |
 
 ---
 
 ## 页面与数据
 
-五个内容页，没有「运行状态」页。`/` 与不认识的 `page` 都落在相似选股。其余页只通过地址打开：
+六个内容页，没有「运行状态」页。`/` 与不认识的 `page` 都落在相似选股。其余页只通过地址打开：
 
-`/?page=gold` 黄金 Paper · `/?page=ashare` A股 Paper · `/?page=boards` 板块指数 · `/?page=arena` 炒股擂台
+`/?page=gold` 黄金 Paper · `/?page=ashare` A股 Paper · `/?page=boards` 板块指数 · `/?page=arena` 炒股擂台 · `/?page=minute` 盘中
 
 | 页 | 读什么 | 空状态 |
 |----|--------|--------|
@@ -32,6 +32,7 @@
 | **A股 Paper** | 仅 `results/ashare_paper_state.json`（15:30 日频 paper 账：tvscreener 快照 + 深交所官方日历）。**不放「观察 / 接近 / 触发」**，不放黄金矿股。 | 缺 state 则空渲染，不编仓位与成交。 |
 | **相似选股** | SQLite `daily_kline`。圈定的日期**只切模板股**（那段历史就是 demo 波形和筹码），且跨度上限 **365 天**，超了直接拒绝并说明；候选股一律取各自**最近同根数**交易日（尾部=最新交易日），比形状不比日期。取数窗口按模板跨度自适应。K 线 DTW 批量召回 → 池内按**七组**读数到模板的距离排序，默认**均衡**（筹码 / 做盘 / 量 / 箱体 / 末端 / 近期趋势 / 均线 = .25 / .15 / .15 / .12 / .08 / .12 / .13）。默认**只看主板**，科创板与创业板在召回前丢掉。K 线图画 MA7/30/55/120。改条件后要点金色按钮。结果不因改模板搜索而消失。`logs/similar-scan.log` 记生产上的每次扫描（含候选锚点日 `cand_end` 与 `exclude_boards`）。预发写 `logs/similar-scan.stage.log`。 | 无历史则提示跑 `fetch-baostock-universe.py`。无 turn 则筹码空。模板超一年或候选池塌到 ≤2 只时给提示，不静默空榜。 |
 | **炒股擂台** | SQLite `arena_participants` / `arena_posts` / `arena_orders` / `arena_equity`。规则在 `docs/ARENA.md`。页面不写账。 | 名册还没入账 → 一句说明，不编胜率和净值。 |
+| **盘中** | SQLite `minute_kline` 最近 2 个交易日：全市场涨跌家数、今日成交额、13 只盯盘名单的最新价/涨跌/成交额；选中个股画 5 天 10 分钟价格线 + 量柱。 | 分钟线不足 2 日 → 提示先跑 `fetch-minute.py`；选中票无 bar → 提示停牌或未入库，不编价格。 |
 
 健康 / 新鲜度不占主 tab，放在页脚 expander。
 

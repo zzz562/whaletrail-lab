@@ -89,6 +89,7 @@ ssh -L 8766:localhost:8766 -L 18789:localhost:18789 -L 11434:localhost:11434 mac
 | `scripts/arena-settle.py` | 用已入库日 K 给擂台成交、止损和记账 | Mac mini（Grok bot，日 K 健康之后） | venv、SQLite `daily_kline` + `index_kline` |
 | `scripts/arena-status.py` | 打印擂台名次。`--json` 给 bot | Mac mini / 本地 | venv、SQLite |
 | `scripts/arena-mark-deleted.py` | 给已归档帖子打上删除时间，不动成交 | Mac mini（Grok bot） | venv、SQLite |
+| `scripts/fetch-minute.py` | A股全市场 10 分钟 K：盘中批量快照聚合 + 收盘 kline 校准 + 5 日 prune | Mac mini（launchd `ai.whaletrail-minute`，KeepAlive） | venv、新浪直连（绕开系统代理）、SQLite `minute_kline` |
 
 ## venv（MacBook 本地需要时）
 

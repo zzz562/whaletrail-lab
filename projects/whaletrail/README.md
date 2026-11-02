@@ -108,7 +108,7 @@ whaletrail/
 1. **主源：** yfinance（日线）
 2. **缓存：** `data_cache/` Parquet，减少外网抖动
 3. **代理：** 访问 Yahoo 时设 `HTTPS_PROXY`（如 BoostNet `7892`）
-4. **不做：** 分钟线、tick、A股/港股接口
+4. **不做：** 分钟级交易、tick、港股接口（A股日线与 10 分钟观察层已由 baostock / 新浪提供）
 
 ---
 

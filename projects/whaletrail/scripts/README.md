@@ -11,6 +11,7 @@
 | `sentiment.py` | X/Twitter KOL 情绪扫描 → Ollama 打分 | cron |
 | `fetch-tvscreener-watchlist.py` | TradingView scanner 快照拉取 | cron / 手动 |
 | `fetch-baostock-universe.py` | A股全市场日 K + 申万一级 + 指数成分（baostock，Mac mini 直连） | 手动；加列后首次自动补旧 bar |
+| `fetch-minute.py` | A股全市场 10 分钟 K：盘中批量快照聚合 + 收盘 kline 校准 + 5 日 prune | launchd `ai.whaletrail-minute`（KeepAlive）；手动 `eod` 可补跑 |
 | `ashare-paper.py` | A股低频率 paper（快照积累→日线→SMA 信号） | cron / 手动 |
 | `seed-ashare-history.py` | A股日线历史种子（tvdatafeed → quote_snapshots） | 手动 |
 | `watchlist-report.py` | SQLite → Markdown watchlist 报表 | cron / 手动 |

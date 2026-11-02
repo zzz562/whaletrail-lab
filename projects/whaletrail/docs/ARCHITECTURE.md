@@ -6,12 +6,12 @@
 
 ```
 whaletrail/
-├── data/          DataLayer 门面 + yfinance(历史日线) + intraday(5m/10m/1h) + tvscreener(快照) + baostock(A股全市场日K+静态+基准指数日K) + Parquet 缓存 + watchlist + A股交易日历(trading_calendar)
+├── data/          DataLayer 门面 + yfinance(历史日线) + intraday(5m/10m/1h) + tvscreener(快照) + baostock(A股全市场日K+静态+基准指数日K) + Parquet 缓存 + watchlist + A股交易日历(trading_calendar) + sina_minute_source(A股10分钟批量快照/分钟K)
 ├── engine/        事件驱动回测（Backtester / Broker / Account / Clock / Event）+ 实时交易时段检查（session）
 ├── strategy/      策略基类 + 注册表 + 6 个策略
 ├── metrics/       收益/回撤/夏普/胜率/盈亏比（FIFO 计算 PnL）
 ├── reporting/     watchlist Markdown 报表
-├── storage/       SQLite（runs / trades / snapshots / daily_kline / index_kline / ashare_*）
+├── storage/       SQLite（runs / trades / snapshots / daily_kline / index_kline / ashare_* / minute_kline）
 ├── similarity.py  收盘 DTW 召回（dtw_distance 按反对角线整块算、dtw_distances_batch 全市场一次算完）+ 旧版换手 L1/筹码 EMD 重排（retrieve_rank；ashare-similar.py 仍走这条；rank_multi 仍保留）
 ├── screen.py      相似选股现用打分：DTW 批量召回后按筹码/做盘/量/箱体/确认/近期趋势/均线到模板的距离排序（screen_similar）；默认剔除科创板与创业板
 ├── context.py     相似选股表上的背景：板块属性、流通市值档、当日相对上证和证监会行业；`board_of` 也供筛板用。这些背景不进 screen_similar 的分数
@@ -36,6 +36,10 @@ baostock  ─► BaostockSource ─► daily_kline / index_kline / ashare_univer
 
 东财报表 / 中证 / 国证 ─► fetch-board-members.py ─► board_members（成分+权重，快照式）
                                                         └─► 板块/指数序列 = board_members × daily_kline（本地算，同 sector-rotation.py 口径）
+
+新浪批量快照 ─► fetch-minute.py(loop) ─► minute_kline（10 分钟 bar，盘中聚合，留 5 日）
+新浪分钟 kline ─► fetch-minute.py(eod) ─► minute_kline（收盘校准为真 OHLCV）
+                                                        └─► dashboard ?page=minute
 ```
 
 ## 数据层组合
@@ -50,8 +54,11 @@ baostock  ─► BaostockSource ─► daily_kline / index_kline / ashare_univer
 | A股全市场日 K / 相似选股 / 行业 / 基准指数 | baostock | `daily_kline`（不复权 OHLCV + turn/ST/PE/PB）；`ashare_universe`；证监会行业分类（83 大类，非申万）；sz50/hs300/zz500；`index_kline` 8 条基准指数日 K。无概念板块。Mac mini 直连，工作日 16:30/20:00 cron 例行；单只失败记入 `BaostockSource.failures`，异常与不完整数据走 Telegram 告警（`whaletrail/reporting/telegram.py`） |
 | 板块/指数 配置表（成分+权重） | 东财 datacenter 报表 / 中证官网 / 国证官网 | `board_members` 快照表。东财 push2 clist 端点按源 IP 限流，故走 datacenter 报表（1,031 个板块）。中证权重完整可复算；国证仅前 10 名权重，只能用成分表。点位与轮动本地用 `daily_kline` 算，不取第三方板块指数点位 |
 | paper-live 5m 信号 | yfinance | 实时扫描仍走 yfinance（`intraday.fetch_bars`，不写缓存） |
+| A股全市场 10 分钟 K（盘中观察） | 新浪批量快照 + 分钟 kline | `sina_minute_source.py`：盘中每分钟 `hq.sinajs.cn` 批量快照（800 只/请求）本地聚合 10 分钟 bar，收盘后用 `scale=10` kline 校准成真 OHLCV；`minute_kline` 只留 5 个交易日。只读观察，不扩交易名单 |
 
 资产清单、刷新频率、落库位置与当前缺口：见 `docs/DATA_INVENTORY.md`。
+
+10 分钟 K 口径：`minute_kline.ts` 是 bar 结束时间（与新浪 kline 对齐，09:40–11:30 / 13:10–15:00 共 24 根/日）；盘中 `source='snapshot'`（高低为分钟采样近似），收盘 `source='kline'`（真 OHLCV，覆盖同日 snapshot 行）；prune 在收盘校准后跑，只留最近 5 个交易日。
 
 入口：`whaletrail/data/layer.py` 的 `DataLayer`。快照源的 yfinance fallback 是待办（需 tv/yahoo 符号映射）。
 
