@@ -222,6 +222,19 @@ def _reactivate(conn, handle: str, display_name: str, joined_on: date) -> None:
     )
 
 
+def _name_code_mismatch(name: str, code: str, by_code: dict[str, str]) -> bool:
+    """True when the leg's name belongs to other code(s) in ashare_universe.
+
+    Only fires when both a name and a code were given and the universe knows
+    the name under a different code (e.g. 君正股份 with 药石科技's code). A name
+    the universe does not know at all is left to the code, as before.
+    """
+    if (by_code.get(code) or "").strip() == name:
+        return False
+    owners = [c for c, n in by_code.items() if (n or "").strip() == name]
+    return bool(owners) and code not in owners
+
+
 def _resolve_name(item: dict, by_code: dict[str, str], by_name: dict[str, str]) -> tuple[str, str, str]:
     """Return ``(code, display_name, reason)``. ``reason`` empty means accepted."""
     token = str(item.get("code") or "").strip()
@@ -234,6 +247,8 @@ def _resolve_name(item: dict, by_code: dict[str, str], by_name: dict[str, str]) 
             return "", name, "bad_code"
         if code not in by_code:
             return code, name, "unknown_code"
+        if name and _name_code_mismatch(name, code, by_code):
+            return code, name, "name_code_mismatch"
         return code, by_code[code] or name, ""
     if not name:
         return "", "", "no_name"
@@ -751,7 +766,7 @@ def _remove(conn, handle: str, day: date, reason: str) -> None:
 
 def _retire(conn, day: date, is_trading: IsTrading) -> None:
     """Bench flat accounts: removed if no post in 5 sessions since joining,
-    eliminated if broke or silent for 10 sessions."""
+    eliminated if broke or silent for 5 sessions."""
     people = conn.execute(
         """
         SELECT handle, joined_on FROM arena_participants

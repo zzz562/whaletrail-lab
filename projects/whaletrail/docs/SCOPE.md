@@ -93,6 +93,10 @@ yfinance ──► ParquetCache ──► Backtester ──► results/*.json
 
 35. 全市场 10 分钟 K 线（盘中快照聚合 + 收盘校准，2026-10-29）：新增 `minute_kline` 表存全市场 10 分钟 bar，只留 5 个交易日，作「5 天分时走势」只读观察层，不扩交易名单、不做高频交易。两条路组合：**B 盘中**——交易时段每分钟用新浪批量快照 `hq.sinajs.cn`（800 只/请求，全天约 1,680 请求）采全市场，本地聚合 10 分钟 bar（高低为分钟采样近似、量为累计量差分）；**A 收盘**——15:00 后用新浪 `CN_MarketDataService.getKLineData` `scale=10` 全市场拉真 10 分钟 OHLCV 校准当天并补历史（5,224 请求/天，3 并发约 5 分钟），同日 prune 到 5 个交易日。腾讯分钟 K 线两机 SSL 重置不可用；东财 `klt=1` 限流只作兜底。调度 launchd `ai.whaletrail-minute`（KeepAlive）；状态写 `results/minute-status.json`；失败才推 Telegram。代码：`whaletrail/data/sina_minute_source.py`、`scripts/fetch-minute.py`、`whaletrail/storage/schema.py`、`whaletrail/storage/repository.py`。
 
+36. 擂台提频次（2026-11-18）：账本实测每天只有 23–34/100 人活跃、人均 1.7 笔/天、持仓周期中位 1 天，瓶颈是活跃选手少，不是每日上限。两条小改：停更出局从连续 10 个交易日缩到 5 个交易日（清僵尸、腾名额给新人，当前只有 6 人停更 ≥5 天，波及小）；每人每天新买单上限 3 → 5 笔（给高产者空间，防刷的「同一代码同一天只留第一笔」「一帖超 3 只整帖作废」不变）。单笔名义仍 2 万、Grok 每单仍最多 3 只不变。代码：`whaletrail/arena/rules.py`（`STALE_TRADING_DAYS`、`DAILY_NEW_BUYS`）、`docs/ARENA.md`。
+
+37. 放宽 bot 的 stance 识别偏好，多收 forward 喊单（2026-11-18）：实测帖子 stance 分布里 `ambiguous` 15,688 条、`forward` 只有 747 条，识别太保守导致可用喊单少。调整 bot 填 JSON 的判定偏好：只要帖子给出「对得上代码的票 + 方向」就标 `forward`，语气是疑问/对比/讽刺/转发/自嘲不影响；收评、龙虎榜、午评、盘中吹票里点名具体票并给方向也标 `forward`，不再一律 recap。`recap` 只给「没点名票」或「点了票但只复述涨跌」的帖；`ambiguous` 只给真的没票没方向的。底线不变：代码/票名仍必须对得上，暗语外号对不上全称的不猜，一帖超 3 只仍整帖标 list。只改 `docs/ARENA.md` 的 bot 提示词，不改 `arena-lock.py` 代码。
+
 ## 决策记录规范
 
 - 每个重大决策写一条，带日期；一句话说清"定了什么、为什么、影响哪里"。

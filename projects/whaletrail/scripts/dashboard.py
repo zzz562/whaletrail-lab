@@ -1864,13 +1864,20 @@ def page_similar() -> None:
 def _arena_pct(v) -> str:
     return "—" if v is None else f"{v * 100:+.2f}%"
 
+_ARENA_PLAYER_COLORS = [
+    "#7dd3fc",  # 天蓝
+    "#86efac",  # 浅绿
+    "#f9a8d4",  # 粉
+    "#c4b5fd",  # 紫
+    "#fdba74",  # 橙
+    "#67e8f9",  # 青
+    "#fca5a5",  # 浅红
+    "#a5b4fc",  # 蓝紫
+]
+
 def _arena_rank_color(rank: int, n: int) -> str:
-    """One blue. Rank 0 is the clearest; the tail sinks into the background."""
-    t = 0.0 if n <= 1 else rank / (n - 1)
-    def mix(a: int, b: int) -> int:
-        return round(a + (b - a) * t)
-    r, g, b = mix(0xB7, 0x3A), mix(0xDF, 0x55), mix(0xF0, 0x66)
-    return f"#{r:02x}{g:02x}{b:02x}"
+    """Player line color: distinct hues for the top ranks, looping after 8."""
+    return _ARENA_PLAYER_COLORS[rank % len(_ARENA_PLAYER_COLORS)]
 
 def _arena_rank_opacity(rank: int, n: int) -> float:
     t = 0.0 if n <= 1 else rank / (n - 1)
@@ -2160,11 +2167,12 @@ def page_minute() -> None:
 def page_arena() -> None:
     try:
         from whaletrail.arena.ledger import connect
-        from whaletrail.arena.report import contest_span, equity_series, leaderboard, stock_board, tape
+        from whaletrail.arena.report import contest_span, equity_series, hot_board, leaderboard, stock_board, tape
         conn = connect(DB_PATH)
         board = leaderboard(conn)
         span = contest_span(conn)
         stocks = stock_board(conn)
+        hot = hot_board(conn, recent_days=5)
     except Exception as exc:
         st.info(f"擂台账打不开：{exc}")
         return
@@ -2188,13 +2196,39 @@ def page_arena() -> None:
         focus = None
 
     grok_ret = _arena_pct(_arena_ret(grok["equity"])) if grok and grok.get("equity") is not None else "—"
+    grok_ret_raw = _arena_ret(grok["equity"]) if grok and grok.get("equity") is not None else None
+    in_race = sum(1 for r in board if r.get("status") not in ("eliminated", "removed"))
+    grok_class = "bad" if (grok_ret_raw is not None and grok_ret_raw < 0) else ("gold" if (grok_ret_raw is not None and grok_ret_raw > 0) else "")
     st.markdown(
-        f"<div style='margin:4px 0 14px'>"
-        f"<div style='color:#8b98a9;font-size:12px;letter-spacing:.14em;font-weight:700'>纸面 10 万</div>"
-        f"<div style='font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:4px 0'>KOL炒股大赛</div>"
-        f"<div style='color:#8b98a9;font-size:14px'>在赛 {sum(1 for r in board if r.get('status')!='eliminated')} / 100"
-        f" · 有成交 {len(played)} · 结算 {span.get('asof') or '—'}"
-        f" · Grok {grok_ret}</div></div>",
+        f"<style>"
+        f".arena-head{{display:flex;justify-content:space-between;align-items:flex-end;gap:16px 32px;flex-wrap:wrap;margin:4px 0 14px;}}"
+        f".arena-head-left{{min-width:0;}}"
+        f".arena-head-title{{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0 0 6px;}}"
+        f".arena-head-sub{{color:#8b98a9;font-size:12px;line-height:1.6;}}"
+        f".arena-head-stats{{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:baseline;}}"
+        f".arena-stat{{display:flex;flex-direction:column;gap:2px;white-space:nowrap;}}"
+        f".arena-stat .k{{color:#5b6b7d;font-size:11px;letter-spacing:.08em;}}"
+        f".arena-stat .v{{color:#e6edf3;font-size:15px;font-weight:700;}}"
+        f".arena-stat .v.gold{{color:#e6b450;}}"
+        f".arena-stat .v.bad{{color:#f87171;}}"
+        f"@media (max-width:900px){{"
+        f".arena-head{{flex-direction:column;align-items:flex-start;gap:12px;}}"
+        f".arena-head-stats{{width:100%;justify-content:space-between;gap:10px 18px;}}"
+        f"}}"
+        f"</style>"
+        f"<div class='arena-head'>"
+        f"<div class='arena-head-left'>"
+        f"<div class='arena-head-title'>KOL炒股大赛</div>"
+        f"<div class='arena-head-sub'>纸面 10 万 · 模拟盘，非实盘跟单<br/>"
+        f"账户收益来自模拟净值；胜率按「下一交易日收盘卖出」的预测口径。</div>"
+        f"</div>"
+        f"<div class='arena-head-stats'>"
+        f"<div class='arena-stat'><span class='k'>在赛</span><span class='v'>{in_race} / 100</span></div>"
+        f"<div class='arena-stat'><span class='k'>有成交</span><span class='v'>{len(played)}</span></div>"
+        f"<div class='arena-stat'><span class='k'>结算到</span><span class='v'>{span.get('asof') or '—'}</span></div>"
+        f"<div class='arena-stat'><span class='k'>Grok</span><span class='v {grok_class}'>{grok_ret}</span></div>"
+        f"</div>"
+        f"</div>",
         unsafe_allow_html=True,
     )
 
@@ -2271,7 +2305,6 @@ def page_arena() -> None:
                 colors.append("#8b98a9")
             else:
                 colors.append(_arena_rank_color(rank_of[name], len(ranked)))
-        # Same field as color so the legend swatch keeps the dash.
         dashes = [[6, 4] if name == "沪深300" else [1, 0] for name in domain]
         span = [df["日期"].min(), df["日期"].max()]
         x = alt.X(
@@ -2281,43 +2314,34 @@ def page_arena() -> None:
             axis=alt.Axis(format="%m-%d", tickCount=int(df["日期"].nunique()), labelColor="#8b98a9", grid=False, tickColor="#1e2a3a"),
         )
         y = alt.Y("收益:Q", title=None, axis=alt.Axis(format="+.1f", labelColor="#8b98a9", gridColor="#182231"))
-        # Legend stream is click and pointerover. Line hover uses the voronoi on this same unit.
-        hover = alt.selection_point(
-            name="hl", fields=["选手"], nearest=True, toggle=False, empty=False,
-            on="pointerover", clear="pointerout",
-            bind={"legend": "click, pointerover"},
-        )
         tip = [
             "选手",
             alt.Tooltip("日期:T", title="日期", format="%m-%d"),
             alt.Tooltip("收益:Q", title="收益 %", format="+.2f"),
             alt.Tooltip("净值:Q", title="净值", format=",.0f"),
         ]
-        # symbolOpacity keeps the swatch at full strength; the selection dims the other entries.
+        # 图例：底部单行平铺、实心圆点，点击高亮单线，再点取消。
+        legend_sel = alt.selection_point(
+            name="ls", fields=["选手"], bind="legend", on="click", toggle=True, empty=True,
+        )
         legend = alt.Legend(
             title=None,
             orient="bottom",
             direction="horizontal",
             columns=0,
-            columnPadding=18,
+            columnPadding=10,
             labelColor="#e6edf3",
-            labelFontSize=12,
-            labelLimit=160,
-            symbolType="stroke",
-            symbolSize=320,
-            symbolStrokeWidth=1.6,
+            labelFontSize=11,
+            labelLimit=110,
+            symbolType="circle",
+            symbolSize=80,
+            symbolStrokeWidth=0,
             symbolOpacity=1,
         )
         color = alt.Color("选手:N", scale=alt.Scale(domain=domain, range=colors), legend=legend)
-        dash = alt.StrokeDash(
-            "选手:N",
-            scale=alt.Scale(domain=domain, range=dashes),
-            legend=alt.Legend(
-                title=None, symbolType="stroke", symbolSize=320, symbolStrokeWidth=1.6, symbolOpacity=1,
-            ),
-        )
-        on = "length(data('hl_store'))"
-        hit = "vlSelectionTest('hl_store', datum)"
+        dash = alt.StrokeDash("选手:N", scale=alt.Scale(domain=domain, range=dashes), legend=None)
+        on = "length(data('ls_store'))"
+        hit = "vlSelectionTest('ls_store', datum)"
         lines = (
             alt.Chart(df)
             .mark_line()
@@ -2326,40 +2350,68 @@ def page_arena() -> None:
                 y=y,
                 color=color,
                 strokeDash=dash,
-                opacity=alt.Opacity(value={"expr": f"{on} ? ({hit} ? 1 : 0.16) : datum['透']"}),
+                opacity=alt.Opacity(value={"expr": f"{on} ? ({hit} ? 1 : 0.14) : datum['透']"}),
                 strokeWidth=alt.StrokeWidth(value={"expr": f"{on} && {hit} ? 2.4 : datum['粗']"}),
+            )
+            .add_params(legend_sel)
+        )
+        # 悬停看单点：透明点层做 nearest 命中，tooltip + 十字线。
+        nearest = alt.selection_point(
+            name="near", fields=["日期", "选手"], nearest=True,
+            on="pointermove", clear="pointerout", empty=False,
+        )
+        points = (
+            alt.Chart(df)
+            .mark_point(size=80, filled=True)
+            .encode(
+                x=x,
+                y=y,
+                color=alt.Color("选手:N", scale=alt.Scale(domain=domain, range=colors), legend=None),
+                opacity=alt.condition(nearest, alt.value(1), alt.value(0)),
                 tooltip=tip,
             )
-            .add_params(hover)
+            .add_params(nearest)
+        )
+        rule = (
+            alt.Chart(df)
+            .mark_rule(color="#334155", size=1)
+            .encode(x=alt.X("日期:T"), opacity=alt.value(0.7))
+            .transform_filter(nearest)
         )
         zero = alt.Chart(pd.DataFrame({"收益": [0]})).mark_rule(color="#334155", strokeDash=[3, 3]).encode(y="收益:Q")
-        st.altair_chart(_alt_dark((zero + lines).properties(height=360)), width="stretch")
-        st.caption(f"{span[0]:%m-%d} 到 {span[1]:%m-%d}。")
+        st.altair_chart(_alt_dark((zero + lines + points + rule).properties(height=360)), width="stretch")
+        st.caption(f"{span[0]:%m-%d} 到 {span[1]:%m-%d} · 点图例高亮单线，再点取消；鼠标沿线移动看每天净值。")
     else:
         st.caption("还没有足够的净值可以画走势。")
 
     people_col, stock_col = st.columns(2, gap="large")
     with people_col:
         st.markdown("**参赛选手**")
-        st.caption("X 荐股账户，按收益排。Grok 固定在第一行。")
+        st.caption("按账户净值排，Grok 固定第一行。主榜 ≥10 笔且买不进率 <40%，其余在观察席。")
         people_rows = []
         people_index = []
         if grok:
             people_index.append(grok)
             people_rows.append({
                 "选手": "Grok",
-                "收益": grok_ret,
-                "胜率": _arena_pct(grok["win_rate"]),
+                "账户收益": grok_ret,
+                "预测胜率": _arena_pct(grok["win_rate"]),
                 "笔数": grok["n"],
+                "最大回撤": _arena_pct(grok["max_dd"]),
+                "买不进": _arena_pct(grok["unfilled_rate"]),
+                "席位": "—",
                 "主页": "",
             })
         for row in played:
             people_index.append(row)
             people_rows.append({
                 "选手": row["name"],
-                "收益": _arena_pct(_arena_ret(row["equity"])),
-                "胜率": _arena_pct(row["win_rate"]),
+                "账户收益": _arena_pct(_arena_ret(row["equity"])),
+                "预测胜率": _arena_pct(row["win_rate"]),
                 "笔数": row["n"],
+                "最大回撤": _arena_pct(row["max_dd"]),
+                "买不进": _arena_pct(row["unfilled_rate"]),
+                "席位": "主榜" if row["seat"] == "主榜" else "观察",
                 "主页": f"https://x.com/{row['handle']}",
             })
         if people_rows:
@@ -2378,13 +2430,57 @@ def page_arena() -> None:
                 st.session_state["arena_focus"] = focus
                 st.session_state.pop("arena_code", None)
                 focus_code = None
+        gone = [r for r in board if r.get("status") in ("eliminated", "removed")]
+        if gone:
+            with st.expander(f"已出局 / 移出（{len(gone)}）"):
+                gone_rows = [
+                    {
+                        "选手": r["name"],
+                        "状态": "出局" if r["status"] == "eliminated" else "移出",
+                        "原因": r.get("eliminated_reason") or "—",
+                        "笔数": r["n"],
+                    }
+                    for r in gone
+                ]
+                _show(_style_base(pd.DataFrame(gone_rows).style.hide(axis="index")), width="stretch")
     with stock_col:
-        st.markdown("**高胜率票**")
-        st.caption("已平仓的推票。至少结算 2 笔的按胜率排在前面，只有 1 笔的列在后面。")
-        hot = [s for s in stocks if int(s["n"] or 0) >= 2]
-        rest = [s for s in stocks if int(s["n"] or 0) < 2]
-        hot.sort(key=lambda s: (-(s["wins"] or 0) / s["n"], -(s["avg_ret"] or -1)))
-        show_stocks = (hot + rest)[:12]
+        st.markdown("**当下热推**")
+        st.caption("最近 5 个交易日的向前喊单，按被推次数排。点一行看对应推票记录。")
+        hot_rows = []
+        if hot:
+            for s in hot[:12]:
+                hot_rows.append({
+                    "股票": s["name"],
+                    "代码": s["code"],
+                    "被推": s["n"],
+                    "人数": s["people"],
+                    "最新": s["latest"],
+                    "谁": (s.get("callers") or "—")[:26],
+                })
+        if hot_rows:
+            hevent = st.dataframe(
+                pd.DataFrame(hot_rows),
+                hide_index=True,
+                width="stretch",
+                on_select="rerun",
+                selection_mode="single-row",
+                key="arena_hot",
+            )
+            hpicked = list(getattr(getattr(hevent, "selection", None), "rows", []) or [])
+            if hpicked:
+                focus_code = hot[:12][hpicked[0]]["code"]
+                st.session_state["arena_code"] = focus_code
+                st.session_state.pop("arena_focus", None)
+                focus = None
+        else:
+            st.caption("最近还没有可识别的向前喊单。")
+
+    with st.expander("历史推票表现（已平仓）"):
+        st.caption("按胜率排，至少结算 2 笔的在前，1 笔的在后。这里只说明过去成绩，不是当前推荐。")
+        hot_hist = [s for s in stocks if int(s["n"] or 0) >= 2]
+        rest_hist = [s for s in stocks if int(s["n"] or 0) < 2]
+        hot_hist.sort(key=lambda s: (-(s["wins"] or 0) / s["n"], -(s["avg_ret"] or -1)))
+        show_stocks = (hot_hist + rest_hist)[:12]
         stock_rows = []
         for s in show_stocks:
             n = int(s["n"] or 0)
@@ -2421,7 +2517,9 @@ def page_arena() -> None:
         if focus != "grok":
             bits.append(f"[主页](https://x.com/{focus})")
     if focus_code:
-        label = next((s["name"] for s in stocks if s["code"] == focus_code), focus_code)
+        label = next((s["name"] for s in hot if s["code"] == focus_code), None) or next(
+            (s["name"] for s in stocks if s["code"] == focus_code), focus_code
+        )
         bits.append(f"票 **{label}**")
     bar, clear = st.columns([8, 1])
     if bits:
@@ -2433,7 +2531,8 @@ def page_arena() -> None:
         st.rerun()
 
     st.markdown("**推票记录**")
-    feed = tape(conn_for_later, focus, focus_code, 30)
+    limit = st.session_state.get("arena_tape_limit", 30)
+    feed = tape(conn_for_later, focus, focus_code, limit)
     conn_for_later.close()
     if not feed:
         st.caption("这条过滤下没有推票。")
@@ -2444,6 +2543,7 @@ def page_arena() -> None:
         who_name = "Grok" if r["handle"] == "grok" else names.get(r["handle"], r["handle"])
         home = "" if r["handle"] == "grok" else f"<a href='https://x.com/{_arena_esc(r['handle'])}' target='_blank'>主页</a>"
         post = f"<a href='{_arena_esc(r.get('permalink') or '')}' target='_blank'>帖子</a>" if r.get("permalink") else "—"
+        short = _arena_esc(_arena_blurb(full, 40)) or "—"
         body.append(
             "<tr>"
             f"<td>{_arena_esc(_arena_when(r.get('created_at')))}</td>"
@@ -2453,8 +2553,8 @@ def page_arena() -> None:
             f"<td>{_arena_esc(_arena_verdict(r))}</td>"
             f"<td>{_arena_esc(_arena_pct(r.get('ret_acct')))}</td>"
             f"<td>{_arena_esc(r.get('evidence') or '—')}</td>"
-            f"<td class='orig' title='{_arena_esc(full)}'><span class='short'>{_arena_esc(_arena_blurb(full, 42))}</span>"
-            f"<span class='full'>{_arena_esc(full) or '—'}</span></td>"
+            f"<td class='orig'><details><summary>{short}</summary>"
+            f"<div class='fulltext'>{_arena_esc(full) or '—'}</div></details></td>"
             f"<td>{post}</td>"
             "</tr>"
         )
@@ -2465,14 +2565,13 @@ def page_arena() -> None:
         .arena-tape th { color:#8b98a9; font-weight:600; text-align:left; padding:8px 8px; border-bottom:1px solid #1e2a3a; }
         .arena-tape td { padding:8px 8px; border-bottom:1px solid #182231; vertical-align:top; color:#e6edf3; }
         .arena-tape a { color:#7dd3fc; text-decoration:none; }
-        .arena-tape .orig { position:relative; max-width:240px; }
-        .arena-tape .short { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:help; }
-        .arena-tape .full {
-          display:none; position:absolute; z-index:40; left:0; top:1.6em; width:380px;
-          white-space:pre-wrap; background:#0d1320; color:#e6edf3; border:1px solid #e6b450;
-          border-radius:8px; padding:10px 12px; box-shadow:0 10px 28px rgba(0,0,0,.5);
+        .arena-tape .orig { max-width:240px; }
+        .arena-tape .orig summary { cursor:pointer; color:#7dd3fc; outline:none; }
+        .arena-tape .orig details[open] summary { color:#e6b450; }
+        .arena-tape .fulltext {
+          margin-top:6px; white-space:pre-wrap; background:#0d1320; color:#e6edf3;
+          border:1px solid #1e2a3a; border-radius:8px; padding:8px 10px; max-width:420px;
         }
-        .arena-tape .orig:hover .full { display:block; }
         </style>
         <table class="arena-tape"><thead><tr>
         <th>时间</th><th>选手</th><th>主页</th><th>标的</th><th>判定</th><th>盈亏</th><th>摘句</th><th>原文</th><th>帖子</th>
@@ -2482,6 +2581,10 @@ def page_arena() -> None:
         + "</tbody></table>",
         unsafe_allow_html=True,
     )
+    if len(feed) >= limit:
+        if st.button("加载更多", key="arena_more"):
+            st.session_state["arena_tape_limit"] = limit + 30
+            st.rerun()
 
 
 @_frag(run_every=60)

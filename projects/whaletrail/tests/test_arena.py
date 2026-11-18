@@ -36,7 +36,14 @@ def build(tmp_path):
     )
     conn.executemany(
         "INSERT INTO ashare_universe (code, name) VALUES (?, ?)",
-        [("sz.000001", "平安银行"), ("sh.600000", "浦发银行"), ("sh.688111", "金山办公"), ("sz.002281", "光迅科技")],
+        [
+            ("sz.000001", "平安银行"),
+            ("sh.600000", "浦发银行"),
+            ("sh.688111", "金山办公"),
+            ("sz.002281", "光迅科技"),
+            ("sz.002282", "光迅科技二"),
+            ("sz.002283", "光迅科技三"),
+        ],
     )
     conn.commit()
     return conn
@@ -197,10 +204,21 @@ def test_daily_cap_and_duplicate_code(tmp_path):
             {"code": "000001", "evidence": "平安银行"},
         ],
     )
+    third = sheet(
+        post_id="c",
+        text=text,
+        names=[
+            {"code": "002282", "evidence": "光迅科技"},
+            {"code": "002283", "evidence": "光迅科技"},
+        ],
+    )
     now = cn(2026, 3, 2, 9, 10)
     assert ingest(conn, first, now, by_code, by_name, is_trading)["orders"] == 3
     result = ingest(conn, second, now, by_code, by_name, is_trading)
-    assert result["orders"] == 0
+    assert result["orders"] == 1
+    assert "duplicate_code" in result["rejects"]
+    result = ingest(conn, third, now, by_code, by_name, is_trading)
+    assert result["orders"] == 1
     assert "daily_cap" in result["rejects"]
 
 
@@ -465,7 +483,7 @@ def test_roster_file_loads():
     assert handles[0] == "grok"
     assert "fighterpromoter" in handles
     assert "edgarzepedatava" in handles
-    assert len(handles) == 22
+    assert len(handles) == 100
 
 
 def _status(conn, handle="alpha"):
@@ -490,12 +508,14 @@ def test_no_post_account_is_removed_after_five_sessions(tmp_path):
     assert row["eliminated_on"] == "2026-03-09"
 
 
-def test_account_with_a_post_is_not_removed(tmp_path):
+def test_account_with_a_post_goes_stale_not_removed(tmp_path):
     conn = build(tmp_path)
     by_code, by_name = load_universe(conn)
     assert ingest(conn, sheet(text="收盘复盘平安银行。", stance="recap", names=[]), cn(2026, 3, 2, 9, 0), by_code, by_name, is_trading)["ok"]
     settle_through(conn, date(2026, 3, 9), is_trading)
-    assert _status(conn)["status"] == "active"
+    row = _status(conn)
+    assert row["status"] == "eliminated"
+    assert row["eliminated_reason"] == "stale"
 
 
 def test_removed_does_not_count_as_active(tmp_path):
@@ -557,3 +577,111 @@ def test_eliminated_still_cannot_rejoin_after_removal_rule(tmp_path):
     result = ingest(conn, sheet(), cn(2026, 3, 2, 9, 0), by_code, by_name, is_trading)
     assert result["ok"] is False
     assert "出局" in result["error"]
+
+
+def _mismatch_conn(tmp_path):
+    conn = build(tmp_path)
+    conn.executemany(
+        "INSERT INTO ashare_universe (code, name) VALUES (?, ?)",
+        [("sz.300223", "君正股份"), ("sz.300725", "药石科技")],
+    )
+    conn.commit()
+    return conn
+
+
+def test_name_code_mismatch_is_rejected_without_an_order(tmp_path):
+    conn = _mismatch_conn(tmp_path)
+    by_code, by_name = load_universe(conn)
+    names = [{"name": "君正股份", "code": "300725", "evidence": "君正股份"}]
+    result = ingest(
+        conn,
+        sheet(post_id="nc1", text="明天开盘买君正股份。", names=names),
+        cn(2026, 3, 2, 9, 0),
+        by_code,
+        by_name,
+        is_trading,
+    )
+    assert result["ok"] and result["orders"] == 0
+    assert result["rejects"] == ["name_code_mismatch"]
+    claim = conn.execute("SELECT * FROM arena_claims WHERE post_id = 'nc1'").fetchone()
+    assert claim["reject_reason"] == "name_code_mismatch"
+    assert claim["name"] == "君正股份"
+    assert conn.execute("SELECT COUNT(*) AS n FROM arena_orders").fetchone()["n"] == 0
+
+
+def test_name_code_match_locks(tmp_path):
+    conn = _mismatch_conn(tmp_path)
+    by_code, by_name = load_universe(conn)
+    names = [{"name": "君正股份", "code": "300223", "evidence": "君正股份"}]
+    result = ingest(
+        conn,
+        sheet(post_id="nc2", text="明天开盘买君正股份。", names=names),
+        cn(2026, 3, 2, 9, 0),
+        by_code,
+        by_name,
+        is_trading,
+    )
+    assert result["orders"] == 1 and result["rejects"] == []
+    order = conn.execute("SELECT * FROM arena_orders").fetchone()
+    assert order["code"] == "sz.300223" and order["status"] == "locked"
+
+
+def test_name_only_and_code_only_unchanged(tmp_path):
+    conn = _mismatch_conn(tmp_path)
+    by_code, by_name = load_universe(conn)
+    names = [
+        {"name": "君正股份", "evidence": "君正股份"},
+        {"code": "300725", "evidence": "药石科技"},
+    ]
+    result = ingest(
+        conn,
+        sheet(post_id="nc3", text="明天开盘买君正股份和药石科技。", names=names),
+        cn(2026, 3, 2, 9, 0),
+        by_code,
+        by_name,
+        is_trading,
+    )
+    assert result["orders"] == 2 and result["rejects"] == []
+    codes = {r["code"] for r in conn.execute("SELECT code FROM arena_orders")}
+    assert codes == {"sz.300223", "sz.300725"}
+
+
+def test_unknown_name_with_valid_code_still_locks(tmp_path):
+    conn = _mismatch_conn(tmp_path)
+    by_code, by_name = load_universe(conn)
+    names = [{"name": "君正", "code": "300223", "evidence": "君正"}]
+    result = ingest(
+        conn,
+        sheet(post_id="nc5", text="明天开盘买君正。", names=names),
+        cn(2026, 3, 2, 9, 0),
+        by_code,
+        by_name,
+        is_trading,
+    )
+    assert result["orders"] == 1 and result["rejects"] == []
+
+
+def test_mixed_post_rejects_only_the_mismatched_leg(tmp_path):
+    conn = _mismatch_conn(tmp_path)
+    by_code, by_name = load_universe(conn)
+    names = [
+        {"name": "君正股份", "code": "300725", "evidence": "君正股份"},
+        {"name": "平安银行", "code": "000001", "evidence": "平安银行"},
+    ]
+    result = ingest(
+        conn,
+        sheet(post_id="nc4", text="明天开盘买君正股份和平安银行。", names=names),
+        cn(2026, 3, 2, 9, 0),
+        by_code,
+        by_name,
+        is_trading,
+    )
+    assert result["orders"] == 1
+    assert result["rejects"] == ["name_code_mismatch"]
+    orders = conn.execute("SELECT code FROM arena_orders").fetchall()
+    assert [o["code"] for o in orders] == ["sz.000001"]
+    reasons = {
+        r["name"]: r["reject_reason"]
+        for r in conn.execute("SELECT name, reject_reason FROM arena_claims WHERE post_id = 'nc4'")
+    }
+    assert reasons == {"君正股份": "name_code_mismatch", "平安银行": None}

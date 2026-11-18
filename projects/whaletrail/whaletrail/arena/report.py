@@ -249,3 +249,42 @@ def locked_orders(conn: sqlite3.Connection) -> list[dict]:
         """
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def hot_board(conn: sqlite3.Connection, recent_days: int = 3) -> list[dict]:
+    """最近 N 个交易日的 forward 喊单，按代码聚合热度。
+
+    这是“当下在推什么”，不是历史胜率：只看最近几个交易日里可识别的
+    forward 喊单，按被推次数排。
+    """
+    if not _table(conn, "arena_claims"):
+        return []
+    dates = [
+        row["d"]
+        for row in conn.execute(
+            "SELECT DISTINCT entry_date AS d FROM arena_claims "
+            "WHERE stance = 'forward' AND entry_date IS NOT NULL "
+            "ORDER BY entry_date DESC LIMIT ?",
+            (recent_days,),
+        ).fetchall()
+    ]
+    if not dates:
+        return []
+    marks = ",".join("?" for _ in dates)
+    rows = conn.execute(
+        f"""
+        SELECT c.code AS code,
+               COALESCE(MAX(c.name), c.code) AS name,
+               COUNT(*) AS n,
+               COUNT(DISTINCT c.handle) AS people,
+               MAX(c.entry_date) AS latest,
+               GROUP_CONCAT(DISTINCT p.display_name) AS callers
+        FROM arena_claims c
+        LEFT JOIN arena_participants p ON p.handle = c.handle
+        WHERE c.stance = 'forward' AND c.entry_date IN ({marks})
+        GROUP BY c.code
+        ORDER BY n DESC, latest DESC
+        """,
+        tuple(dates),
+    ).fetchall()
+    return [dict(row) for row in rows]
