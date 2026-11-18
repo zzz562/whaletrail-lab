@@ -6,10 +6,7 @@ One message a day covering every asset the pipeline maintains:
 - A股日线/指数/静态表（baostock，工作日 16:30/20:00 班次）— completeness via
   ``check-ashare-data.py --no-alert``（最近 3 个交易日的覆盖 + 基准指数）
 - 板块/指数配置表（``board_members``，周六刷新）
-- 黄金/美股日线（yfinance → ``data_cache/*.parquet``）— 只在有人跑回测/日报时刷新，
-  所以这里报「最后更新时间 + 是否超期」
-- watchlist 快照（``quote_snapshots``，OpenClaw ``whaletrail-ashare`` 15:30 写）
-- 常驻服务（dashboard / stage / live / gateway / tunnel）
+- 常驻服务（dashboard / stage / minute / tunnel）
 - 最近抓取班次结果（``logs/fetch-baostock.log`` 里带时间戳的汇总行）
 
 Exit code 0 = 全部正常，1 = 有需要处理的项目。
@@ -36,15 +33,12 @@ from whaletrail.storage.repository import Repository  # noqa: E402
 
 DB_PATH = ROOT / "results" / "whaletrail.db"
 FETCH_LOG = ROOT / "logs" / "fetch-baostock.log"
-CACHE = ROOT / "data_cache"
 SERVICES = (
     "ai.whaletrail-dashboard",
     "ai.whaletrail-dashboard-stage",
-    "ai.whaletrail-live",
-    "ai.openclaw.gateway",
+    "ai.whaletrail-minute",
     "com.zeph.reverse-tunnel",
 )
-GOLD_STALE_DAYS = 3  # 黄金日线靠手动/日报刷新，超过这么多天没动就提示
 BOARD_STALE_DAYS = 10  # 配置表周六刷新，超过一轮半没动就提示
 
 
@@ -67,10 +61,6 @@ def _last_stamped_summary(path: Path) -> str | None:
         return None
     ts, body = hits[-1]
     return f"{ts} · {body}"
-
-
-def _days_since(mtime: float) -> int:
-    return int((datetime.now().timestamp() - mtime) // 86400)
 
 
 def collect(db: str) -> tuple[list[str], list[str], list[str]]:
@@ -103,9 +93,6 @@ def collect(db: str) -> tuple[list[str], list[str], list[str]]:
         board_members = repo.conn.execute(
             "SELECT COUNT(*) FROM board_members WHERE snapshot_date = ?", (board_date,)
         ).fetchone()[0]
-        snapshot_at = repo.conn.execute(
-            "SELECT COALESCE(MAX(timestamp),'-') FROM quote_snapshots"
-        ).fetchone()[0]
         universe = repo.conn.execute(
             "SELECT COUNT(*) FROM ashare_universe WHERE status='1'"
         ).fetchone()[0]
@@ -123,23 +110,6 @@ def collect(db: str) -> tuple[list[str], list[str], list[str]]:
             warn.append(line + f"（{age} 天前，周六刷新任务可能没跑）")
         else:
             ok.append(line)
-
-    # ── 黄金/美股日线缓存 ────────────────────────────────────────
-    stamps = [
-        (name.replace(".parquet", ""), _days_since((CACHE / name).stat().st_mtime))
-        for name in ("GLD.parquet", "SPY.parquet")
-        if (CACHE / name).exists()
-    ]
-    if not stamps:
-        warn.append("黄金 parquet 缓存不存在（先跑一次 run-backtest.py）")
-    else:
-        detail = " · ".join(f"{n} {d} 天前" for n, d in stamps)
-        if max(d for _, d in stamps) > GOLD_STALE_DAYS:
-            warn.append(f"黄金/美股日线 {detail}（日报任务已不在，需手动或重排）")
-        else:
-            ok.append(f"黄金/美股日线 {detail}")
-
-    ok.append("watchlist 快照 " + str(snapshot_at)[:16].replace("T", " "))
 
     # ── 常驻服务 ─────────────────────────────────────────────────
     _, out = _run(["launchctl", "list"])

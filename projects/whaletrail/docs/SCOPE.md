@@ -97,6 +97,8 @@ yfinance ──► ParquetCache ──► Backtester ──► results/*.json
 
 37. 放宽 bot 的 stance 识别偏好，多收 forward 喊单（2026-11-18）：实测帖子 stance 分布里 `ambiguous` 15,688 条、`forward` 只有 747 条，识别太保守导致可用喊单少。调整 bot 填 JSON 的判定偏好：只要帖子给出「对得上代码的票 + 方向」就标 `forward`，语气是疑问/对比/讽刺/转发/自嘲不影响；收评、龙虎榜、午评、盘中吹票里点名具体票并给方向也标 `forward`，不再一律 recap。`recap` 只给「没点名票」或「点了票但只复述涨跌」的帖；`ambiguous` 只给真的没票没方向的。底线不变：代码/票名仍必须对得上，暗语外号对不上全称的不猜，一帖超 3 只仍整帖标 list。只改 `docs/ARENA.md` 的 bot 提示词，不改 `arena-lock.py` 代码。
 
+38. 下掉黄金 paper 与 A股 paper（2026-11-18）：用户决定不要这两本纸面账，看板只留 相似选股 / 板块指数 / 炒股擂台 / 盘中（10 分钟）。删除 `page_gold_paper`、`page_ashare_paper` 及其只读账本/live 面板，`PAGE_DEFS` 只保留四页，顶部改成「WhaleTrail 品牌 + 页内导航」同一行。删除黄金回测/live/情绪/A股 paper 脚本：`run-backtest.py`、`param-sweep.py`、`paper-live.py`、`sentiment.py`、`ashare-paper.py`、`gold_sma.py`、`gold_sma_v2.py`、`SENTIMENT_RUNBOOK.md`；下线 launchd `ai.whaletrail-live`。`daily-status.py` 去掉黄金日线、watchlist 快照、OpenClaw Gateway / live 服务检查。保留 `engine/`（通用回测引擎）、其余策略、`tvscreener_source.py`/`watchlist.py`（相似选股 fallback 依赖）暂不删。代码：`scripts/dashboard.py`、`scripts/daily-status.py`。
+
 ## 决策记录规范
 
 - 每个重大决策写一条，带日期；一句话说清"定了什么、为什么、影响哪里"。
