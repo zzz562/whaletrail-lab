@@ -8,7 +8,7 @@ No tab bar — the query string is the only switch.
 from __future__ import annotations
 
 import json, logging, os, subprocess, sys, time, urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -1595,10 +1595,12 @@ def _arena_top_curves(conn, played: list[dict]) -> pd.DataFrame:
             frame.append({"日期": day, "收益": (last / 100000.0 - 1.0) * 100.0, "选手": label, "净值": last})
     return pd.DataFrame(frame)
 
+MINUTE_INDEX_CODE = "sh.000001"
+MINUTE_INDEX_NAME = "上证指数"
+MINUTE_INDEX_CODES = {MINUTE_INDEX_CODE}
 MINUTE_WATCH: list[str] = [
-    "sz.000338", "sh.600869", "sz.000823", "sz.301369", "sz.300672",
-    "sh.688359", "sh.601899", "sz.300748", "sz.300139", "sz.300981",
-    "sz.002490", "sz.300483", "sz.300164",
+    "sh.601398", "sh.601288", "sh.601988", "sh.601939",
+    "sh.600036", "sz.002142", "sh.600926", "sh.600127", "sh.601899",
 ]
 
 
@@ -1691,10 +1693,13 @@ def load_minute_market() -> dict[str, Any]:
         )
         merged = merged.merge(amt_today, on="code", how="left")
         merged["pct"] = (merged["close"] / merged["prev_close"] - 1.0) * 100.0
-        up = int((merged["pct"] > 0).sum())
-        down = int((merged["pct"] < 0).sum())
-        flat = int((merged["pct"] == 0).sum())
-        amount = float(df[df["trade_date"] == today]["amount"].sum())
+        breadth = merged[~merged["code"].isin(MINUTE_INDEX_CODES)]
+        up = int((breadth["pct"] > 0).sum())
+        down = int((breadth["pct"] < 0).sum())
+        flat = int((breadth["pct"] == 0).sum())
+        amount = float(
+            df[(df["trade_date"] == today) & (~df["code"].isin(MINUTE_INDEX_CODES))]["amount"].sum()
+        )
         return {
             "available": True,
             "day": today,
@@ -1709,26 +1714,88 @@ def load_minute_market() -> dict[str, Any]:
         return {"available": False, "error": str(exc)}
 
 
+def _minute_plot_bars(bars: pd.DataFrame) -> pd.DataFrame:
+    """Keep only A-share trading-session bars and, while today's session is
+    still in progress, pin the last x label to today's 15:00 close so the
+    intraday line fills towards the close instead of stopping at the newest
+    bar."""
+    if bars.empty:
+        return bars
+    df = bars.copy()
+    ts = pd.to_datetime(df["ts"], errors="coerce")
+    df = df[ts.notna()].copy()
+    ts = pd.to_datetime(df["ts"])
+    t = ts.dt.time
+    in_session = (
+        ((t >= dtime(9, 30)) & (t <= dtime(11, 30)))
+        | ((t >= dtime(13, 0)) & (t <= dtime(15, 0)))
+    )
+    df = df[in_session].sort_values("ts").copy()
+    if df.empty:
+        return df
+
+    latest_day = df["trade_date"].max()
+    today_cn = datetime.now(CN_TZ).date().isoformat()
+    last_ts = pd.to_datetime(df["ts"]).max()
+    if latest_day == today_cn and last_ts.time() < dtime(15, 0):
+        df = pd.concat(
+            [
+                df,
+                pd.DataFrame(
+                    [
+                        {
+                            "ts": f"{latest_day} 15:00:00",
+                            "trade_date": latest_day,
+                            "open": float("nan"),
+                            "high": float("nan"),
+                            "low": float("nan"),
+                            "close": float("nan"),
+                            "volume": 0.0,
+                            "amount": 0.0,
+                        }
+                    ]
+                ),
+            ],
+            ignore_index=True,
+        )
+    return df
+
+
 def _minute_chart(bars: pd.DataFrame) -> alt.Chart:
-    plot = bars[["ts", "close"]].rename(columns={"ts": "时间", "close": "价格"})
+    df = _minute_plot_bars(bars)
+    if df.empty:
+        df = bars.copy()
+    df = df.sort_values("ts").copy()
+    ts = pd.to_datetime(df["ts"], errors="coerce")
+    df["时间"] = ts.dt.strftime("%m-%d %H:%M")
+    df["完整时间"] = ts.dt.strftime("%Y-%m-%d %H:%M")
+    ticks = df["时间"].iloc[:: max(1, len(df) // 10)].tolist()
+    if df["时间"].iloc[-1] not in ticks:
+        ticks.append(df["时间"].iloc[-1])
+
     line = (
-        alt.Chart(plot)
+        alt.Chart(df)
         .mark_line(strokeWidth=1.2, color="#e6b450")
         .encode(
-            x=alt.X("时间:T", title=None, axis=alt.Axis(format="%m-%d %H:%M")),
-            y=alt.Y("价格:Q", title=None, scale=alt.Scale(zero=False)),
-            tooltip=["时间:T", alt.Tooltip("价格:Q", format=".2f")],
+            x=alt.X("时间:N", title=None, axis=alt.Axis(values=ticks, labelAngle=-45)),
+            y=alt.Y("close:Q", title=None, scale=alt.Scale(zero=False)),
+            tooltip=[
+                alt.Tooltip("完整时间:N", title="时间"),
+                alt.Tooltip("close:Q", title="价格", format=".2f"),
+            ],
         )
         .properties(height=220)
     )
-    vol = bars[["ts", "volume"]].rename(columns={"ts": "时间", "volume": "量"})
     vbars = (
-        alt.Chart(vol)
+        alt.Chart(df)
         .mark_bar(size=3, color="#1e3a5f")
         .encode(
-            x=alt.X("时间:T", title=None, axis=alt.Axis(format="%m-%d %H:%M")),
-            y=alt.Y("量:Q", title="量"),
-            tooltip=["时间:T", alt.Tooltip("量:Q", format=",.0f")],
+            x=alt.X("时间:N", title=None, axis=alt.Axis(values=ticks, labelAngle=-45)),
+            y=alt.Y("volume:Q", title="量"),
+            tooltip=[
+                alt.Tooltip("完整时间:N", title="时间"),
+                alt.Tooltip("volume:Q", title="量", format=",.0f"),
+            ],
         )
         .properties(height=70)
     )
@@ -1753,11 +1820,14 @@ def page_minute() -> None:
     ])
 
     names = _code_names(MINUTE_WATCH)
-    opts = [f"{names.get(c, c)} {c}" for c in MINUTE_WATCH]
+    opts = [f"{MINUTE_INDEX_NAME} {MINUTE_INDEX_CODE}"] + [f"{names.get(c, c)} {c}" for c in MINUTE_WATCH]
+    if "minute_pick" not in st.session_state or st.session_state["minute_pick"] not in opts:
+        st.session_state["minute_pick"] = opts[0]
     c1, c2 = st.columns([2, 1])
     with c1:
         pick = st.selectbox("盯盘名单", opts, key="minute_pick")
-        pick_code = MINUTE_WATCH[opts.index(pick)]
+        idx = opts.index(pick)
+        pick_code = MINUTE_INDEX_CODE if idx == 0 else MINUTE_WATCH[idx - 1]
     with c2:
         typed = st.text_input("或输入代码", placeholder="sh.600519 / 600519", key="minute_typed")
     code = _norm_code(typed) if typed.strip() else pick_code
@@ -1786,6 +1856,10 @@ def page_minute() -> None:
         {"label": "今日成交额", "value": f"{today['amount'].sum() / 1e8:,.2f} 亿" if not today.empty else "—"},
     ])
 
+    display_name = MINUTE_INDEX_NAME if code == MINUTE_INDEX_CODE else names.get(code, code)
+    _sec(f"{display_name} · 5 天 10 分钟走势")
+    st.altair_chart(_alt_dark(_minute_chart(bars.tail(120))), width="stretch")
+
     watch = snap[snap["code"].isin(MINUTE_WATCH)].copy()
     watch["name"] = watch["code"].map(names)
     view = pd.DataFrame({
@@ -1800,9 +1874,6 @@ def page_minute() -> None:
     }, na_rep="—")
     styled = styled.map(_num_style, subset=["涨跌%"])
     _show(styled, width="stretch")
-
-    _sec(f"{names.get(code, code)} · 5 天 10 分钟走势")
-    st.altair_chart(_alt_dark(_minute_chart(bars.tail(120))), width="stretch")
 
 
 def page_arena() -> None:

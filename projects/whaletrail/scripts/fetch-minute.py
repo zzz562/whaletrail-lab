@@ -41,6 +41,8 @@ EOD_WORKERS = 3
 MORNING_END = dtime(11, 30)
 AFTERNOON_START = dtime(13, 0)
 CLOSE = dtime(15, 0)
+# 上证指数与全市场个股一起采，页面默认看大盘；广度统计在 dashboard 侧排除。
+INDEX_MINUTE_CODES = ["sh.000001"]
 
 
 def _now() -> datetime:
@@ -97,7 +99,9 @@ def load_universe(repo: Repository) -> list[str]:
     rows = repo.conn.execute(
         "SELECT code FROM ashare_universe WHERE status = '1'"
     ).fetchall()
-    return [r["code"] for r in rows if r["code"][:3] in ("sh.", "sz.")]
+    codes = [r["code"] for r in rows if r["code"][:3] in ("sh.", "sz.")]
+    existing = set(codes)
+    return codes + [c for c in INDEX_MINUTE_CODES if c not in existing]
 
 
 def flush_bar(
