@@ -23,8 +23,10 @@ from whaletrail.gold_traders import (  # noqa: E402
     DEFAULT_COST_PER_SIDE,
     DEFAULT_TRADERS,
     PERIODS_PER_YEAR_10M,
+    PERIODS_PER_YEAR_5M,
     PERIODS_PER_YEAR_DAILY,
     backtest,
+    load_bars_5m,
     load_bars_10m,
     load_bars_daily,
 )
@@ -40,7 +42,7 @@ def _pct(v: float | None) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", default="10m", choices=["10m", "daily"])
+    parser.add_argument("--mode", default="5m", choices=["5m", "10m", "daily"])
     parser.add_argument("--db", default=str(DB))
     parser.add_argument("--cache", default=str(CACHE))
     parser.add_argument("--capital", type=float, default=DEFAULT_CAPITAL)
@@ -61,6 +63,10 @@ def main() -> int:
         bars = load_bars_10m(args.db)
         periods = PERIODS_PER_YEAR_10M
         label = f"PAXG 10m {len(bars)} bars"
+    elif args.mode == "5m":
+        bars = load_bars_5m(args.db)
+        periods = PERIODS_PER_YEAR_5M
+        label = f"PAXG 5m {len(bars)} bars"
     else:
         bars = load_bars_daily(args.symbol, args.cache)
         periods = PERIODS_PER_YEAR_DAILY

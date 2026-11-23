@@ -17,7 +17,9 @@ import numpy as np
 import pandas as pd
 
 BARS_PER_DAY_10M = 144  # 24/7 PAXG: 6 bars/hour * 24h
+BARS_PER_DAY_5M = 288  # 12 bars/hour * 24h
 PERIODS_PER_YEAR_10M = 365 * BARS_PER_DAY_10M
+PERIODS_PER_YEAR_5M = 365 * BARS_PER_DAY_5M
 PERIODS_PER_YEAR_DAILY = 252
 
 DEFAULT_CAPITAL = 100_000.0
@@ -152,16 +154,16 @@ SIGNAL_FUNCTIONS: dict[str, Callable[[pd.Series, pd.Series, pd.Series, dict], li
 
 
 DEFAULT_TRADERS = [
-    {"name": "sma", "strategy": "sma_cross", "params": {"fast": 20, "slow": 50}, "enabled": True},
-    {"name": "ema", "strategy": "ema_cross", "params": {"fast": 12, "slow": 26}, "enabled": True},
-    {"name": "macd", "strategy": "macd", "params": {"fast": 12, "slow": 26, "signal": 9}, "enabled": True},
-    {"name": "boll_break", "strategy": "boll_break", "params": {"period": 20, "k": 2.0}, "enabled": True},
-    {"name": "boll_revert", "strategy": "boll_revert", "params": {"period": 20, "k": 2.0}, "enabled": True},
-    {"name": "rsi_revert", "strategy": "rsi_revert", "params": {"period": 14, "low": 30, "high": 70}, "enabled": True},
-    {"name": "donchian", "strategy": "donchian", "params": {"n": 20}, "enabled": True},
-    {"name": "atr_mom", "strategy": "atr_mom", "params": {"period": 20, "k": 2.0}, "enabled": True},
-    {"name": "mom_ts", "strategy": "mom_ts", "params": {"n": 20}, "enabled": True},
-    {"name": "zscore_revert", "strategy": "zscore_revert", "params": {"period": 60, "entry": 1.5}, "enabled": True},
+    {"name": "sma", "strategy": "sma_cross", "params": {"fast": 60, "slow": 120}, "enabled": True},
+    {"name": "ema", "strategy": "ema_cross", "params": {"fast": 36, "slow": 72}, "enabled": True},
+    {"name": "macd", "strategy": "macd", "params": {"fast": 48, "slow": 96, "signal": 24}, "enabled": True},
+    {"name": "boll_break", "strategy": "boll_break", "params": {"period": 120, "k": 2.5}, "enabled": True},
+    {"name": "boll_revert", "strategy": "boll_revert", "params": {"period": 120, "k": 2.5}, "enabled": True},
+    {"name": "rsi_revert", "strategy": "rsi_revert", "params": {"period": 36, "low": 25, "high": 75}, "enabled": True},
+    {"name": "donchian", "strategy": "donchian", "params": {"n": 144}, "enabled": True},
+    {"name": "atr_mom", "strategy": "atr_mom", "params": {"period": 120, "k": 2.5}, "enabled": True},
+    {"name": "mom_ts", "strategy": "mom_ts", "params": {"n": 144}, "enabled": True},
+    {"name": "zscore_revert", "strategy": "zscore_revert", "params": {"period": 288, "entry": 2.0}, "enabled": True},
 ]
 
 
@@ -274,6 +276,28 @@ def load_bars_10m(db_path: str, limit: int = 0) -> list[dict[str, Any]]:
     else:
         rows = conn.execute(
             "SELECT ts, open, high, low, close, volume FROM gold_10m_kline ORDER BY ts"
+        ).fetchall()
+    conn.close()
+    return [
+        {"ts": r["ts"], "open": r["open"], "high": r["high"], "low": r["low"], "close": r["close"], "volume": r["volume"]}
+        for r in rows
+    ]
+
+
+def load_bars_5m(db_path: str, limit: int = 0) -> list[dict[str, Any]]:
+    """Read PAXG 5m bars from SQLite, ascending."""
+    import sqlite3
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    if limit:
+        rows = conn.execute(
+            "SELECT ts, open, high, low, close, volume FROM gold_5m_kline ORDER BY ts DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        rows = list(reversed(rows))
+    else:
+        rows = conn.execute(
+            "SELECT ts, open, high, low, close, volume FROM gold_5m_kline ORDER BY ts"
         ).fetchall()
     conn.close()
     return [

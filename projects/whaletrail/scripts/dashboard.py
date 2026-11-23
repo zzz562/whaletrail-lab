@@ -806,6 +806,7 @@ def _render_kline_panel(
     mark_end: date | None = None,
     bars: dict | None = None,
     slice_n: int | None = None,
+    zero_baseline: bool = True,
 ) -> None:
     """Daily K + volume + MA7/30/55/120. Own price axis. Optional yellow band."""
     if df.empty:
@@ -818,13 +819,14 @@ def _render_kline_panel(
         tips.append("volume:Q")
     if "turn" in plot.columns:
         tips.append("turn:Q")
+    price_scale = alt.Scale(zero=zero_baseline)
     rules = alt.Chart(plot).mark_rule().encode(
-        x="trade_date:T", y="low:Q", y2="high:Q",
+        x="trade_date:T", y=alt.Y("low:Q", title=None, scale=price_scale), y2="high:Q",
         color=alt.condition("datum.up", alt.value("#f87171"), alt.value("#4ade80")),
     )
     candles = alt.Chart(plot).mark_bar(size=5).encode(
         x=alt.X("trade_date:T", title=None),
-        y=alt.Y("open:Q", title=None),
+        y=alt.Y("open:Q", title=None, scale=price_scale),
         y2="close:Q",
         color=alt.condition("datum.up", alt.value("#f87171"), alt.value("#4ade80")),
         tooltip=tips,
@@ -839,7 +841,7 @@ def _render_kline_panel(
         ma_order = [f"ma{p}" for p in _MA_PERIODS if f"ma{p}" in set(ma_long["ma"])]
         layers = layers + alt.Chart(ma_long).mark_line(strokeWidth=1.4).encode(
             x="trade_date:T",
-            y=alt.Y("value:Q"),
+            y=alt.Y("value:Q", scale=price_scale),
             color=alt.Color(
                 "ma:N",
                 scale=alt.Scale(domain=ma_order, range=list(_MA_COLORS[: len(ma_order)])),
@@ -2427,7 +2429,7 @@ def page_gold() -> None:
     bars = _gold_bars()
     if bars and len(bars.get("close") or []) >= 2:
         df = _ohlc_from_bars(bars, 240)
-        _render_kline_panel(df, "PAXG 10m · 最近 240 根（UTC）", bars=bars, slice_n=240)
+        _render_kline_panel(df, "PAXG 10m · 最近 240 根（UTC）", bars=bars, slice_n=240, zero_baseline=False)
     else:
         st.caption("暂无 PAXG 10m K 线。")
 

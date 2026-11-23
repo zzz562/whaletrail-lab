@@ -1,53 +1,54 @@
 # 黄金 paper trader 名册 — 10 个纯数学策略，参数 bot 每天可调一次。
+# 当前运行周期：PAXG 5m。参数是默认占位，后续再调。
 # enabled=false 会跳过回测和 paper。exposure 是满仓比例（0-1）。
 traders:
   - name: sma
     strategy: sma_cross
-    params: {fast: 20, slow: 50}
+    params: {fast: 60, slow: 120}
     enabled: true
     exposure: 1.0
   - name: ema
     strategy: ema_cross
-    params: {fast: 12, slow: 26}
+    params: {fast: 36, slow: 72}
     enabled: true
     exposure: 1.0
   - name: macd
     strategy: macd
-    params: {fast: 12, slow: 26, signal: 9}
+    params: {fast: 48, slow: 96, signal: 24}
     enabled: true
     exposure: 1.0
   - name: boll_break
     strategy: boll_break
-    params: {period: 20, k: 2.0}
+    params: {period: 120, k: 2.5}
     enabled: true
     exposure: 1.0
   - name: boll_revert
     strategy: boll_revert
-    params: {period: 20, k: 2.0}
+    params: {period: 120, k: 2.5}
     enabled: true
     exposure: 1.0
   - name: rsi_revert
     strategy: rsi_revert
-    params: {period: 14, low: 30, high: 70}
+    params: {period: 36, low: 25, high: 75}
     enabled: true
     exposure: 1.0
   - name: donchian
     strategy: donchian
-    params: {n: 20}
+    params: {n: 144}
     enabled: true
     exposure: 1.0
   - name: atr_mom
     strategy: atr_mom
-    params: {period: 20, k: 2.0}
+    params: {period: 120, k: 2.5}
     enabled: true
     exposure: 1.0
   - name: mom_ts
     strategy: mom_ts
-    params: {n: 20}
+    params: {n: 144}
     enabled: true
     exposure: 1.0
   - name: zscore_revert
     strategy: zscore_revert
-    params: {period: 60, entry: 1.5}
+    params: {period: 288, entry: 2.0}
     enabled: true
     exposure: 1.0

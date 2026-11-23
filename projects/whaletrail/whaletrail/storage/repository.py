@@ -511,6 +511,71 @@ class Repository:
         self.conn.commit()
         return cur.rowcount
 
+    def save_gold_5m_bars(self, rows: list[dict]) -> int:
+        """Bulk-upsert 5-minute PAXG bars into ``gold_5m_kline``."""
+        batch = [
+            (
+                r.get("symbol", ""),
+                r.get("ts", ""),
+                r.get("trade_date", ""),
+                r.get("open"),
+                r.get("high"),
+                r.get("low"),
+                r.get("close"),
+                r.get("volume"),
+                r.get("quote_volume"),
+                r.get("trades"),
+                r.get("source", "binance"),
+            )
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT OR REPLACE INTO gold_5m_kline
+               (symbol, ts, trade_date, open, high, low, close, volume, quote_volume, trades, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def prune_gold_5m_bars(self, before_trade_date: str) -> int:
+        """Delete gold 5m bars older than *before_trade_date* (exclusive)."""
+        cur = self.conn.execute(
+            "DELETE FROM gold_5m_kline WHERE trade_date < ?", (before_trade_date,)
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def save_gold_paper_fills(self, rows: list[dict]) -> int:
+        """Insert gold paper fills into ``gold_paper_fills``."""
+        batch = [
+            (r.get("trader", ""), r.get("ts", ""), r.get("side", ""),
+             r.get("price"), r.get("qty"), r.get("commission"))
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT INTO gold_paper_fills (trader, ts, side, price, qty, commission)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def save_gold_paper_equity(self, rows: list[dict]) -> int:
+        """Upsert gold paper equity snapshots into ``gold_paper_equity``."""
+        batch = [
+            (r.get("trader", ""), r.get("ts", ""), r.get("equity"),
+             r.get("cash"), r.get("qty"))
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT OR REPLACE INTO gold_paper_equity (trader, ts, equity, cash, qty)
+               VALUES (?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     def save_gold_etf_holdings(self, rows: list[dict]) -> int:
         """Bulk-upsert GLD trust totals into ``gold_etf_holdings``."""
         batch = [

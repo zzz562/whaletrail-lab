@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>ai.whaletrail-gold-paper</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/zeph/Projects/whaletrail-lab/projects/whaletrail/.venv/bin/python3</string>
+		<string>-u</string>
+		<string>/Users/zeph/Projects/whaletrail-lab/projects/whaletrail/scripts/gold-paper.py</string>
+		<string>--interval</string>
+		<string>300</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/zeph/Projects/whaletrail-lab/projects/whaletrail/logs/gold-paper.err</string>
+	<key>StandardOutPath</key>
+	<string>/Users/zeph/Projects/whaletrail-lab/projects/whaletrail/logs/gold-paper.log</string>
+	<key>WorkingDirectory</key>
+	<string>/Users/zeph/Projects/whaletrail-lab/projects/whaletrail</string>
+</dict>
+</plist>

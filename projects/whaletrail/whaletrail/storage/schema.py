@@ -274,6 +274,22 @@ CREATE TABLE IF NOT EXISTS gold_10m_kline (
 );
 CREATE INDEX IF NOT EXISTS idx_gold_10m_kline_date ON gold_10m_kline(trade_date);
 
+CREATE TABLE IF NOT EXISTS gold_5m_kline (
+    symbol          TEXT    NOT NULL,  -- PAXGUSDT
+    ts              TEXT    NOT NULL,  -- bar 开始时间 YYYY-MM-DD HH:MM:SS（UTC，5 分钟对齐）
+    trade_date      TEXT    NOT NULL,  -- UTC 日期 YYYY-MM-DD，供 prune
+    open            REAL,
+    high            REAL,
+    low             REAL,
+    close           REAL,
+    volume          REAL,              -- 基础资产 PAXG
+    quote_volume    REAL,              -- USDT
+    trades          INTEGER,
+    source          TEXT    NOT NULL DEFAULT 'binance',
+    PRIMARY KEY (symbol, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_gold_5m_kline_date ON gold_5m_kline(trade_date);
+
 CREATE TABLE IF NOT EXISTS cot_reports (
     contract_code   TEXT    NOT NULL,  -- CFTC contract code, gold=088691
     report_date     TEXT    NOT NULL,  -- YYYY-MM-DD（每周报告）
@@ -302,6 +318,28 @@ CREATE TABLE IF NOT EXISTS gold_etf_holdings (
     PRIMARY KEY (symbol, trade_date)
 );
 CREATE INDEX IF NOT EXISTS idx_gold_etf_holdings_date ON gold_etf_holdings(trade_date);
+
+CREATE TABLE IF NOT EXISTS gold_paper_fills (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    trader          TEXT    NOT NULL,
+    ts              TEXT    NOT NULL,  -- 成交 bar 开始时间 UTC
+    side            TEXT    NOT NULL CHECK(side IN ('buy', 'sell')),
+    price           REAL    NOT NULL,
+    qty             REAL    NOT NULL,
+    commission      REAL    NOT NULL,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_gold_paper_fills ON gold_paper_fills(trader, ts);
+
+CREATE TABLE IF NOT EXISTS gold_paper_equity (
+    trader          TEXT    NOT NULL,
+    ts              TEXT    NOT NULL,  -- 快照 bar 开始时间 UTC
+    equity          REAL    NOT NULL,
+    cash            REAL    NOT NULL,
+    qty             REAL    NOT NULL,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (trader, ts)
+);
 """
 
 

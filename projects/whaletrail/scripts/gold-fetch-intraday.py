@@ -90,14 +90,39 @@ def rows_from_10m(bars: list[dict], symbol: str) -> list[dict]:
     return out
 
 
+def rows_from_5m(bars: list[dict], symbol: str) -> list[dict]:
+    out = []
+    for bar in bars:
+        ts = ms_to_utc(bar["open_ms"])
+        out.append(
+            {
+                "symbol": symbol,
+                "ts": ts,
+                "trade_date": ts[:10],
+                "open": bar["open"],
+                "high": bar["high"],
+                "low": bar["low"],
+                "close": bar["close"],
+                "volume": bar["volume"],
+                "quote_volume": bar["quote_volume"],
+                "trades": bar["trades"],
+                "source": "binance",
+            }
+        )
+    return out
+
+
 def upsert_and_prune(
-    repo: Repository, bars: list[dict], symbol: str, keep_days: int
-) -> tuple[int, int]:
-    rows = rows_from_10m(bars, symbol)
-    written = repo.save_gold_10m_bars(rows) if rows else 0
+    repo: Repository, raw5m: list[dict], bars10m: list[dict], symbol: str, keep_days: int
+) -> tuple[int, int, int, int]:
+    rows5 = rows_from_5m(raw5m, symbol)
+    rows10 = rows_from_10m(bars10m, symbol)
+    written5 = repo.save_gold_5m_bars(rows5) if rows5 else 0
+    written10 = repo.save_gold_10m_bars(rows10) if rows10 else 0
     cutoff = (datetime.now(timezone.utc) - timedelta(days=keep_days)).strftime("%Y-%m-%d")
-    pruned = repo.prune_gold_10m_bars(cutoff)
-    return written, pruned
+    pruned5 = repo.prune_gold_5m_bars(cutoff)
+    pruned10 = repo.prune_gold_10m_bars(cutoff)
+    return written5, written10, pruned5, pruned10
 
 
 def run_backfill(
@@ -107,12 +132,15 @@ def run_backfill(
     start_ms = end_ms - days * 24 * 60 * 60 * 1000
     raw = fetch_5m_range(symbol, start_ms, end_ms, client=client)
     bars = aggregate_10m(raw)
-    written, pruned = upsert_and_prune(repo, bars, symbol, days)
-    latest = bars[-1]["open_ms"] if bars else None
-    note = f"raw5m={len(raw)} bars10m={len(bars)} latest={ms_to_utc(latest) if latest else '-'} pruned={pruned}"
-    write_status("backfill", bool(bars), written, note)
+    written5, written10, pruned5, pruned10 = upsert_and_prune(repo, raw, bars, symbol, days)
+    latest = raw[-1]["open_ms"] if raw else None
+    note = (
+        f"raw5m={len(raw)} bars10m={len(bars)} written5={written5} written10={written10} "
+        f"latest={ms_to_utc(latest) if latest else '-'} pruned5={pruned5} pruned10={pruned10}"
+    )
+    write_status("backfill", bool(raw), written5 + written10, note)
     print(note, flush=True)
-    return written, pruned
+    return written5 + written10, pruned5 + pruned10
 
 
 def run_loop(
@@ -124,16 +152,16 @@ def run_loop(
             start_ms = end_ms - RECENT_WINDOW_MS
             raw = fetch_5m_range(symbol, start_ms, end_ms, client=client)
             bars = aggregate_10m(raw)
-            written, pruned = upsert_and_prune(repo, bars, symbol, days)
-            latest = bars[-1]["open_ms"] if bars else None
+            written5, written10, pruned5, pruned10 = upsert_and_prune(repo, raw, bars, symbol, days)
+            latest = raw[-1]["open_ms"] if raw else None
             write_status(
                 "loop",
-                bool(bars),
-                written,
-                f"latest={ms_to_utc(latest) if latest else '-'} pruned={pruned}",
+                bool(raw),
+                written5 + written10,
+                f"latest={ms_to_utc(latest) if latest else '-'} written5={written5} written10={written10}",
             )
             print(
-                f"loop ok: written={written} latest={ms_to_utc(latest) if latest else '-'}",
+                f"loop ok: written5={written5} written10={written10} latest={ms_to_utc(latest) if latest else '-'}",
                 flush=True,
             )
         except Exception as exc:  # noqa: BLE001
