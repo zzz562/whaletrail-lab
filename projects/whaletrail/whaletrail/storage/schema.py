@@ -273,6 +273,35 @@ CREATE TABLE IF NOT EXISTS gold_10m_kline (
     PRIMARY KEY (symbol, ts)
 );
 CREATE INDEX IF NOT EXISTS idx_gold_10m_kline_date ON gold_10m_kline(trade_date);
+
+CREATE TABLE IF NOT EXISTS cot_reports (
+    contract_code   TEXT    NOT NULL,  -- CFTC contract code, gold=088691
+    report_date     TEXT    NOT NULL,  -- YYYY-MM-DD（每周报告）
+    open_interest   REAL,
+    managed_long    REAL,
+    managed_short   REAL,
+    producer_long   REAL,
+    producer_short  REAL,
+    swap_long       REAL,
+    swap_short      REAL,
+    source          TEXT    NOT NULL DEFAULT 'cftc',
+    PRIMARY KEY (contract_code, report_date)
+);
+CREATE INDEX IF NOT EXISTS idx_cot_reports_date ON cot_reports(report_date);
+
+CREATE TABLE IF NOT EXISTS gold_etf_holdings (
+    symbol          TEXT    NOT NULL,  -- GLD
+    trade_date      TEXT    NOT NULL,  -- YYYY-MM-DD
+    closing_price   REAL,
+    nav_per_share   REAL,
+    share_volume    REAL,
+    total_ounces    REAL,
+    tonnes          REAL,
+    total_nav       REAL,
+    source          TEXT    NOT NULL DEFAULT 'spdr',
+    PRIMARY KEY (symbol, trade_date)
+);
+CREATE INDEX IF NOT EXISTS idx_gold_etf_holdings_date ON gold_etf_holdings(trade_date);
 """
 
 

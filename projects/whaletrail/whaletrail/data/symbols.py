@@ -82,6 +82,12 @@ def parse_symbol(raw: str) -> Symbol:
             f"Use gold (GLD) or US equities instead."
         )
 
+    # Index / macro specials
+    if upper == "^VIX":
+        return Symbol(raw=s, market=Market.US, ticker=upper, role="equity")
+    if upper == "DX-Y.NYB":
+        return Symbol(raw=s, market=Market.US, ticker=upper, role="equity")
+
     # Gold / metals
     if upper in _GOLD_RELATED or upper.endswith("=F") and upper[:2] in ("GC", "SI", "HG"):
         role = "gold_primary" if upper in _GOLD_PRIMARY else "gold_related"

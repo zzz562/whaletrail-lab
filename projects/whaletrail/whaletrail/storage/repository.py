@@ -511,6 +511,59 @@ class Repository:
         self.conn.commit()
         return cur.rowcount
 
+    def save_gold_etf_holdings(self, rows: list[dict]) -> int:
+        """Bulk-upsert GLD trust totals into ``gold_etf_holdings``."""
+        batch = [
+            (
+                r.get("symbol", ""),
+                r.get("trade_date", ""),
+                r.get("closing_price"),
+                r.get("nav_per_share"),
+                r.get("share_volume"),
+                r.get("total_ounces"),
+                r.get("tonnes"),
+                r.get("total_nav"),
+                r.get("source", "spdr"),
+            )
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT OR REPLACE INTO gold_etf_holdings
+               (symbol, trade_date, closing_price, nav_per_share, share_volume,
+                total_ounces, tonnes, total_nav, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def save_cot_reports(self, rows: list[dict]) -> int:
+        """Bulk-upsert CFTC COT rows into ``cot_reports``."""
+        batch = [
+            (
+                r.get("contract_code", ""),
+                r.get("report_date", ""),
+                r.get("open_interest"),
+                r.get("managed_long"),
+                r.get("managed_short"),
+                r.get("producer_long"),
+                r.get("producer_short"),
+                r.get("swap_long"),
+                r.get("swap_short"),
+                r.get("source", "cftc"),
+            )
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT OR REPLACE INTO cot_reports
+               (contract_code, report_date, open_interest, managed_long, managed_short,
+                producer_long, producer_short, swap_long, swap_short, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     def daily_last_date(self, code: str) -> Optional[str]:
         """Return the newest ``trade_date`` persisted for *code*, or *None*."""
         row = self.conn.execute(
