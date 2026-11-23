@@ -99,6 +99,8 @@ yfinance ──► ParquetCache ──► Backtester ──► results/*.json
 
 38. 下掉黄金 paper 与 A股 paper（2026-11-18）：用户决定不要这两本纸面账，看板只留 相似选股 / 板块指数 / 炒股擂台 / 盘中（10 分钟）。删除 `page_gold_paper`、`page_ashare_paper` 及其只读账本/live 面板，`PAGE_DEFS` 只保留四页，顶部改成「WhaleTrail 品牌 + 页内导航」同一行。删除黄金回测/live/情绪/A股 paper 脚本：`run-backtest.py`、`param-sweep.py`、`paper-live.py`、`sentiment.py`、`ashare-paper.py`、`gold_sma.py`、`gold_sma_v2.py`、`SENTIMENT_RUNBOOK.md`；下线 launchd `ai.whaletrail-live`。`daily-status.py` 去掉黄金日线、watchlist 快照、OpenClaw Gateway / live 服务检查。保留 `engine/`（通用回测引擎）、其余策略、`tvscreener_source.py`/`watchlist.py`（相似选股 fallback 依赖）暂不删。代码：`scripts/dashboard.py`、`scripts/daily-status.py`。
 
+39. 重建黄金模块：24/7 观察 + 自动化 paper（2026-11-23）：推翻决策 38 的「下掉黄金」，重建为只读黄金中枢 + 10 个纯数学 trader。交易市场 = Binance `PAXGUSDT` 现货 5m（24/7，含周末），10m 只作看板 K 线；日线研究仍走 yfinance `GLD/GC=F/SLV/GDX/TLT/TIP/DX-Y.NYB/^VIX`（2006 起）。数据源：`data-api.binance.vision`（免 key）、CFTC COT disaggregated `72hh-3qpy`（088691，**2006-06-13 起，此前暂空**）、SPDR GLD archive XLSX。资讯零 LLM：investing.com RSS 关键词 + `config/gold_events.yaml` 本地事件日历。10 个 trader（sma/ema/macd/boll_break/boll_revert/rsi_revert/donchian/atr_mom/mom_ts/zscore_revert），每个 `$100,000`，单边成本 0.5%（对标银行纸黄金 3 元/克价差），信号用已完成 bar、下一根 bar 开盘成交。调度 launchd `ai.whaletrail-gold-intraday`（5m/10m 数据）与 `ai.whaletrail-gold-paper`（paper runner）。看板 `?page=gold`。代码：`whaletrail/data/binance_source.py`、`whaletrail/data/cot_source.py`、`whaletrail/data/gld_holdings_source.py`、`whaletrail/gold_dynamics.py`、`whaletrail/gold_traders.py`、`scripts/gold-fetch-intraday.py`、`scripts/gold-fetch-daily.py`、`scripts/gold-fetch-cot.py`、`scripts/gold-fetch-etf.py`、`scripts/gold-news.py`、`scripts/gold-snapshot.py`、`scripts/gold-backtest.py`、`scripts/gold-paper.py`。
+
 ## 决策记录规范
 
 - 每个重大决策写一条，带日期；一句话说清"定了什么、为什么、影响哪里"。

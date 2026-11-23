@@ -90,6 +90,10 @@ ssh -L 8766:localhost:8766 -L 18789:localhost:18789 -L 11434:localhost:11434 mac
 | `scripts/arena-status.py` | 打印擂台名次。`--json` 给 bot | Mac mini / 本地 | venv、SQLite |
 | `scripts/arena-mark-deleted.py` | 给已归档帖子打上删除时间，不动成交 | Mac mini（Grok bot） | venv、SQLite |
 | `scripts/fetch-minute.py` | A股全市场 10 分钟 K：盘中批量快照聚合 + 收盘 kline 校准 + 5 日 prune | Mac mini（launchd `ai.whaletrail-minute`，KeepAlive） | venv、新浪直连（绕开系统代理）、SQLite `minute_kline` |
+| `scripts/gold-fetch-intraday.py` | PAXGUSDT 5m→10m：backfill 或 loop 每 10 分钟更新，保留 365 天 | Mac mini（launchd `ai.whaletrail-gold-intraday`，KeepAlive） | venv、`data-api.binance.vision`、代理 7892、SQLite `gold_5m_kline`/`gold_10m_kline` |
+| `scripts/gold-fetch-daily.py` / `gold-fetch-cot.py` / `gold-fetch-etf.py` | 黄金日线（yfinance 2006 起）/ CFTC COT / GLD ETF 持仓 回补 | Mac mini（cron/手动） | venv、yfinance、CFTC Socrata、SPDR XLSX、openpyxl |
+| `scripts/gold-paper.py` | 24/7 paper：10 个 trader、每个 $100k、单边 0.5%，5m 已完成 bar 信号 → 下一根开盘成交 | Mac mini（launchd `ai.whaletrail-gold-paper`，KeepAlive，每 5 分钟） | venv、SQLite `gold_paper_fills`/`gold_paper_equity`、`results/gold_paper_state.json`、`results/gold-paper-status.json` |
+| `scripts/gold-news.py` / `gold-snapshot.py` | 黄金资讯 RSS 关键词 / 确定性黄金快照（bot 探针） | Mac mini（cron/手动） | venv、investing.com RSS、`results/gold_news.json`、`config/gold_events.yaml` |
 
 ## venv（MacBook 本地需要时）
 

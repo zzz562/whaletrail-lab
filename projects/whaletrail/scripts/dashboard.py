@@ -2364,6 +2364,47 @@ def _gold_bars() -> dict:
     }
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
+    import sqlite3
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    eq = conn.execute(
+        "SELECT e.trader, e.ts, e.equity, e.cash, e.qty FROM gold_paper_equity e "
+        "JOIN (SELECT trader, MAX(ts) mx FROM gold_paper_equity GROUP BY trader) m "
+        "ON e.trader = m.trader AND e.ts = m.mx"
+    ).fetchall()
+    fills = conn.execute(
+        "SELECT trader, SUM(commission) commission, COUNT(*) n FROM gold_paper_fills GROUP BY trader"
+    ).fetchall()
+    series = conn.execute("SELECT trader, ts, equity FROM gold_paper_equity ORDER BY ts").fetchall()
+    conn.close()
+    fmap = {r["trader"]: {"commission": r["commission"] or 0.0, "trades": r["n"]} for r in fills}
+    initial = 100000.0
+    pending_map = {}
+    try:
+        import json as _json
+        state = _json.loads((RESULTS_DIR / "gold_paper_state.json").read_text(encoding="utf-8"))
+        pending_map = {k: v.get("pending") for k, v in state.items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    rows = []
+    for r in eq:
+        ret = (r["equity"] / initial - 1.0) if r["equity"] else 0.0
+        f = fmap.get(r["trader"], {"commission": 0.0, "trades": 0})
+        rows.append({
+            "trader": r["trader"],
+            "equity": r["equity"],
+            "return": ret,
+            "trades": f["trades"],
+            "commission": f["commission"],
+            "cost_ratio": (f["commission"] / initial) if initial else 0.0,
+            "qty": r["qty"],
+            "pending": pending_map.get(r["trader"]),
+        })
+    return pd.DataFrame(rows), pd.DataFrame([dict(r) for r in series])
+
+
 def _gnum(v) -> str:
     try:
         return "—" if v is None or pd.isna(v) else f"{float(v):,.2f}"
@@ -2450,6 +2491,37 @@ def page_gold() -> None:
         {"label": "ETF 总值", "value": _gnum(etf.get("total_nav")), "sub": "总净值（美元）", "accent": "#fbbf24"},
     ], cols=4)
     st.caption("COT disaggregated 最早 2006-06-13，此前为空；GLD 持仓来自 SPDR 官方 archive。")
+
+    _sec("Paper 账 · 10 traders")
+    lb, series = _gold_leaderboard()
+    if lb.empty:
+        st.caption("还没有 paper 快照，gold-paper.py 跑起来后这里会有 10 个 trader 的净值。")
+    else:
+        view = lb.rename(columns={
+            "trader": "trader",
+            "equity": "净值",
+            "return": "收益",
+            "trades": "成交",
+            "commission": "手续费",
+            "cost_ratio": "成本比",
+            "qty": "持仓",
+            "pending": "待成交",
+        })
+        view = view[["trader", "净值", "收益", "成交", "手续费", "成本比", "持仓", "待成交"]]
+        styled = _style_base(view.style.hide(axis="index")).format({
+            "净值": "{:,.2f}", "收益": "{:+.2%}", "手续费": "{:,.2f}", "成本比": "{:.2%}", "持仓": "{:,.4f}",
+        }, na_rep="—")
+        styled = styled.map(_num_style, subset=["收益"])
+        _show(styled, width="stretch")
+        if not series.empty:
+            chart = alt.Chart(series).mark_line(size=1.2).encode(
+                x="ts:T",
+                y="equity:Q",
+                color="trader:N",
+                tooltip=["trader:N", "ts:T", "equity:Q"],
+            ).properties(height=280, title="净值曲线")
+            st.altair_chart(_alt_dark(chart), width="stretch")
+        st.caption("成本比 = 累计手续费 / 初始本金；待成交是下一根完成 bar 要执行的目标（true=买 / false=卖 / —=无）。")
 
     _sec("资讯")
     events = _gold_events()

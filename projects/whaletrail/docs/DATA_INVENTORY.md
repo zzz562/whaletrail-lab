@@ -3,7 +3,7 @@
 本文件回答一个问题：**我们的数据从哪来、多久刷一次、落在哪、谁在用、现在有没有断**。
 （口径与不变量见 `ARCHITECTURE.md`；机器与端口见 `ENVIRONMENT.md`；运维步骤见 `DEPLOY.md`。）
 
-最后核对：2026-11-02。
+最后核对：2026-11-23。
 
 ## 每交易日（系统 crontab，Mac mini）
 
@@ -37,6 +37,18 @@
 | 美股 5m 盘中扫描 | yfinance | launchd `ai.whaletrail-live`，每 10 分钟（仅美股时段） | `results/paper_live_state.json`（看板黄金 paper 页读它）；Telegram 推送已停用 | 运行中 |
 | A股全市场 10 分钟 K | 新浪批量快照 + 分钟 kline | launchd `ai.whaletrail-minute`（KeepAlive；交易时段每分钟，15:00 后校准 + prune） | `minute_kline`：全市场 10 分钟 OHLCV（盘中 snapshot 近似，收盘 kline 校准），**只留 5 个交易日**；状态 `results/minute-status.json` | 最新 2026-11-02，5,217 只 / 125,199 行 |
 | A股 paper + watchlist 快照 | tvscreener 直连 | OpenClaw cron `whaletrail-ashare`，工作日 15:30 | `quote_snapshots` → Telegram | 最新 2026-09-29 15:30 |
+
+## 黄金（2026-11-23 重建）
+
+| 资产 | 来源 | 触发 | 落库 | 现在 |
+|------|------|------|------|------|
+| PAXG 5m K | Binance `data-api.binance.vision`（免 key） | launchd `ai.whaletrail-gold-intraday`（loop，10 分钟） | `gold_5m_kline`，保留 365 天 | 105,120 根，最新 2026-11-23 |
+| PAXG 10m K | 同上（5m 本地聚合） | 同上 | `gold_10m_kline`，保留 365 天 | 52,568 根 |
+| 黄金日线 8 条 | yfinance | `scripts/gold-fetch-daily.py`（手动/cron） | `data_cache/*.parquet`（GLD/GC=F/SLV/GDX/TLT/TIP/DX-Y.NYB/^VIX） | 2006-01-03 起，最新 2026-11-20 |
+| CFTC COT | CFTC Socrata `72hh-3qpy`（免 key） | `scripts/gold-fetch-cot.py`（手动/周） | `cot_reports`（088691） | **2006-06-13 起**，1,067 行，最新 2026-11-17；此前暂空 |
+| GLD ETF 持仓 | SPDR 官方 archive XLSX | `scripts/gold-fetch-etf.py`（手动/日） | `gold_etf_holdings` | 5,741 行，2004-11-18 起，最新 2026-11-20 |
+| 黄金 paper | `scripts/gold-paper.py`（10 个 trader） | launchd `ai.whaletrail-gold-paper`（5 分钟） | `gold_paper_fills` / `gold_paper_equity` / `results/gold_paper_state.json` / `results/gold-paper-status.json` | 运行中 |
+| 黄金资讯 | investing.com RSS 关键词 | `scripts/gold-news.py`（手动/cron） | `results/gold_news.json`；事件日历 `config/gold_events.yaml` | 运行中 |
 
 ## 手动（没有排程）
 

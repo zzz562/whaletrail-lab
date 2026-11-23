@@ -6,17 +6,19 @@
 
 ```
 whaletrail/
-├── data/          DataLayer 门面 + yfinance(历史日线) + intraday(5m/10m/1h) + tvscreener(快照) + baostock(A股全市场日K+静态+基准指数日K) + Parquet 缓存 + watchlist + A股交易日历(trading_calendar) + sina_minute_source(A股10分钟批量快照/分钟K)
+├── data/          DataLayer 门面 + yfinance(历史日线) + intraday(5m/10m/1h) + tvscreener(快照) + baostock(A股全市场日K+静态+基准指数日K) + Parquet 缓存 + watchlist + A股交易日历(trading_calendar) + sina_minute_source(A股10分钟批量快照/分钟K) + binance_source(PAXGUSDT 5m/10m，免 key) + cot_source(CFTC COT) + gld_holdings_source(SPDR GLD 持仓)
 ├── engine/        事件驱动回测（Backtester / Broker / Account / Clock / Event）+ 实时交易时段检查（session）
 ├── strategy/      策略基类 + 注册表 + 6 个策略
 ├── metrics/       收益/回撤/夏普/胜率/盈亏比（FIFO 计算 PnL）
 ├── reporting/     watchlist Markdown 报表
-├── storage/       SQLite（runs / trades / snapshots / daily_kline / index_kline / ashare_* / minute_kline）
+├── storage/       SQLite（runs / trades / snapshots / daily_kline / index_kline / ashare_* / minute_kline / gold_5m_kline / gold_10m_kline / cot_reports / gold_etf_holdings / gold_paper_fills / gold_paper_equity）
 ├── similarity.py  收盘 DTW 召回（dtw_distance 按反对角线整块算、dtw_distances_batch 全市场一次算完）+ 旧版换手 L1/筹码 EMD 重排（retrieve_rank；ashare-similar.py 仍走这条；rank_multi 仍保留）
 ├── screen.py      相似选股现用打分：DTW 批量召回后按筹码/做盘/量/箱体/确认/近期趋势/均线到模板的距离排序（screen_similar）；默认剔除科创板与创业板
 ├── context.py     相似选股表上的背景：板块属性、流通市值档、当日相对上证和证监会行业；`board_of` 也供筛板用。这些背景不进 screen_similar 的分数
 ├── chips.py       窗口内 CYQ 直方图 + 1 维 Wasserstein + 分布峰与矩（distribution_stats）
-└── indicators.py  共享指标（sma / atr / cross_signal）
+├── indicators.py  共享指标（sma / atr / cross_signal）
+├── gold_dynamics.py  黄金快照（行情/动态/筹码/PAXG）纯算术，无 LLM
+└── gold_traders.py  10 个纯数学 trader + 单标的回测器（5m/daily，严格单边成本）
 ```
 
 ## 数据流（定稿）
@@ -38,6 +40,12 @@ baostock  ─► BaostockSource ─► daily_kline / index_kline / ashare_univer
                                                         └─► 板块/指数序列 = board_members × daily_kline（本地算，同 sector-rotation.py 口径）
 
 新浪批量快照 ─► fetch-minute.py(loop) ─► minute_kline（10 分钟 bar，盘中聚合，留 5 日）
+
+Binance data-api ─► binance_source ─► gold_5m_kline / gold_10m_kline ─► gold-paper.py(loop) ─► gold_paper_fills / gold_paper_equity
+                                                                      └────────► dashboard ?page=gold（K 线 + Paper 账）
+CFTC Socrata ─► cot_source ─► cot_reports ─► gold_dynamics / dashboard ?page=gold
+SPDR archive ─► gld_holdings_source ─► gold_etf_holdings ─► gold_dynamics / dashboard ?page=gold
+investing.com RSS ─► gold-news.py ─► results/gold_news.json ─► dashboard ?page=gold（关键词过滤，无 LLM）
 新浪分钟 kline ─► fetch-minute.py(eod) ─► minute_kline（收盘校准为真 OHLCV）
                                                         └─► dashboard ?page=minute
 ```
