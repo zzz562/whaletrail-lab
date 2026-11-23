@@ -476,6 +476,41 @@ class Repository:
         self.conn.commit()
         return cur.rowcount
 
+    def save_gold_10m_bars(self, rows: list[dict]) -> int:
+        """Bulk-upsert 10-minute PAXG bars into ``gold_10m_kline``."""
+        batch = [
+            (
+                r.get("symbol", ""),
+                r.get("ts", ""),
+                r.get("trade_date", ""),
+                r.get("open"),
+                r.get("high"),
+                r.get("low"),
+                r.get("close"),
+                r.get("volume"),
+                r.get("quote_volume"),
+                r.get("trades"),
+                r.get("source", "binance"),
+            )
+            for r in rows
+        ]
+        cur = self.conn.executemany(
+            """INSERT OR REPLACE INTO gold_10m_kline
+               (symbol, ts, trade_date, open, high, low, close, volume, quote_volume, trades, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            batch,
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def prune_gold_10m_bars(self, before_trade_date: str) -> int:
+        """Delete gold 10m bars older than *before_trade_date* (exclusive)."""
+        cur = self.conn.execute(
+            "DELETE FROM gold_10m_kline WHERE trade_date < ?", (before_trade_date,)
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     def daily_last_date(self, code: str) -> Optional[str]:
         """Return the newest ``trade_date`` persisted for *code*, or *None*."""
         row = self.conn.execute(

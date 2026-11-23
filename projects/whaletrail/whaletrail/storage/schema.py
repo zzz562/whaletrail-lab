@@ -12,6 +12,7 @@ Tables
 - ``ashare_index_constituents`` — sz50 / hs300 / zz500 membership.
 - ``index_kline``   — benchmark index daily bars (sector-rotation baselines).
 - ``board_members`` — 板块/指数成分配置表（东财概念・东财行业・中证・国证），带权重与生效日。
+- ``gold_10m_kline`` — PAXGUSDT 24/7 10 分钟 bar（Binance 5m 聚合），保留近 365 天。
 - ``arena_participants`` / ``arena_posts`` / ``arena_claims`` / ``arena_orders`` / ``arena_equity`` — KOL 短线擂台。规则见 ``docs/ARENA.md``。
 """
 
@@ -256,6 +257,22 @@ CREATE TABLE IF NOT EXISTS minute_kline (
     PRIMARY KEY (code, ts)
 );
 CREATE INDEX IF NOT EXISTS idx_minute_kline_date ON minute_kline(trade_date);
+
+CREATE TABLE IF NOT EXISTS gold_10m_kline (
+    symbol          TEXT    NOT NULL,  -- PAXGUSDT
+    ts              TEXT    NOT NULL,  -- bar 开始时间 YYYY-MM-DD HH:MM:SS（UTC，10 分钟对齐）
+    trade_date      TEXT    NOT NULL,  -- UTC 日期 YYYY-MM-DD，供 prune
+    open            REAL,
+    high            REAL,
+    low             REAL,
+    close           REAL,
+    volume          REAL,              -- 基础资产 PAXG
+    quote_volume    REAL,              -- USDT
+    trades          INTEGER,
+    source          TEXT    NOT NULL DEFAULT 'binance',
+    PRIMARY KEY (symbol, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_gold_10m_kline_date ON gold_10m_kline(trade_date);
 """
 
 

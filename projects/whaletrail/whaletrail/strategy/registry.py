@@ -4,7 +4,7 @@ Usage::
 
     from whaletrail.strategy.registry import get_strategy_class, list_strategies
 
-    cls = get_strategy_class("gold_sma")
+    cls = get_strategy_class("ma_cross")
     strategy = cls()
 """
 
@@ -19,15 +19,11 @@ from whaletrail.strategy.base import Strategy
 # ---------------------------------------------------------------------------
 
 from whaletrail.strategy.strategies.bollinger import BollingerStrategy
-from whaletrail.strategy.strategies.gold_sma import GoldSMAStrategy
-from whaletrail.strategy.strategies.gold_sma_v2 import GoldSMAStrategyV2
 from whaletrail.strategy.strategies.ma_cross import MACrossStrategy
 from whaletrail.strategy.strategies.momentum import MomentumStrategy
 from whaletrail.strategy.strategies.turtle import TurtleStrategy
 
 STRATEGY_CLASSES: dict[str, Type[Strategy]] = {
-    "gold_sma": GoldSMAStrategy,
-    "gold_sma_v2": GoldSMAStrategyV2,
     "ma_cross": MACrossStrategy,
     "bollinger": BollingerStrategy,
     "momentum": MomentumStrategy,
@@ -64,15 +60,11 @@ SignalFn = Callable[
 def _build_signal_registry() -> dict[str, SignalFn]:
     """Lazy-load signal functions — only called by paper-live at runtime."""
     from whaletrail.strategy.strategies.bollinger import get_live_signal as b_sig
-    from whaletrail.strategy.strategies.gold_sma import get_live_signal as g_sig
-    from whaletrail.strategy.strategies.gold_sma_v2 import get_live_signal as gv_sig
     from whaletrail.strategy.strategies.ma_cross import get_live_signal as m_sig
     from whaletrail.strategy.strategies.momentum import get_live_signal as mo_sig
     from whaletrail.strategy.strategies.turtle import get_live_signal as t_sig
 
     return {
-        "gold_sma": g_sig,
-        "gold_sma_v2": gv_sig,
         "ma_cross": m_sig,
         "bollinger": b_sig,
         "momentum": mo_sig,

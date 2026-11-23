@@ -9,8 +9,8 @@ names of at least 3 characters.
 
 from __future__ import annotations
 
-import importlib.util
 import json
+import os
 import re
 import sys
 import time
@@ -49,10 +49,10 @@ CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
 
 
 def _bearer() -> str:
-    spec = importlib.util.spec_from_file_location("wt_sentiment", ROOT / "scripts" / "sentiment.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.BEARER_TOKEN
+    token = os.environ.get("TWITTER_BEARER_TOKEN", "").strip()
+    if not token:
+        raise SystemExit("TWITTER_BEARER_TOKEN is not set")
+    return token
 
 
 def _xget(token: str, path: str) -> dict:
