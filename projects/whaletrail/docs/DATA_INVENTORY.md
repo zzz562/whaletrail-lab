@@ -68,3 +68,4 @@
 4. **北交所不在库里**（`daily_kline` 只有 sh/sz），板块成分里的 `bj.` 成员（概念板块约 3.6%）在聚合时自动脱落。
 5. 币圈/港股/日股按 SCOPE 不纳入；美股只做 watchlist 快照，没有全市场日线。
 6. **A股历史下限 2017-01-03，且带生存者偏差**：`daily_kline` 正好等于当前 5,224 只上市名单，退市票在所有年份都缺失——「全市场」是按今天的名单算的。要继续往前只需补股票侧（指数已到 2015）：`.venv/bin/python scripts/fetch-baostock-universe.py --from 20150101 --to 20161231 --no-alert`（baostock 实测可供到 2010）。补历史必须避开 16:30 / 20:00 两班：同时只允许一个 baostock 会话，连一次 login 探测都会把在跑的那轮踢掉。
+7. **CFTC COT disaggregated 口径最早 2006-06-13**：2006-06-13 之前暂空着，不接 legacy 数据集；如后续需要再补 `6dca-aqww`。

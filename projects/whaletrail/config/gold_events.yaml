@@ -1,0 +1,4 @@
+# 黄金宏观事件日历 — 供 dashboard ?page=gold 和 bot 每天维护。
+# 字段：date(YYYY-MM-DD) / name / note(可选)。
+# 事件由 bot 或人工维护，不自动抓取。
+events: []
