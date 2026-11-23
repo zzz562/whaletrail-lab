@@ -79,10 +79,12 @@ section[data-testid="stSidebar"], [data-testid="stSidebar"], [data-testid="stSid
 .topbar .brand { display:flex; align-items:baseline; gap:8px; }
 .topbar .brand-title { font-weight:800; font-size:1.05rem; }
 .topbar .brand-sub { font-size:10px; letter-spacing:.18em; color:var(--wt-gold); font-weight:700; }
-.topbar .top-links { display:flex; flex-wrap:wrap; gap:6px; }
-.topbar a.top-link { color:var(--wt-muted); text-decoration:none; font-size:13px; padding:6px 12px; border:1px solid var(--wt-border); border-radius:999px; line-height:1.2; }
+.topbar .top-links { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.topbar a.top-link { display:inline-flex; align-items:center; height:32px; padding:0 12px; color:var(--wt-muted); text-decoration:none; font-size:13px; border:1px solid var(--wt-border); border-radius:999px; }
 .topbar a.top-link:hover { color:var(--wt-text); border-color:#3a5566; }
 .topbar a.top-link.active { color:#0d1320; background:var(--wt-gold); border-color:var(--wt-gold); font-weight:700; }
+.topbar a.top-refresh { display:inline-flex; align-items:center; justify-content:center; width:32px; height:32px; border:1px solid var(--wt-border); border-radius:999px; color:var(--wt-muted); text-decoration:none; font-size:15px; }
+.topbar a.top-refresh:hover { color:var(--wt-text); border-color:#3a5566; }
 .kicker { font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:var(--wt-muted); font-weight:700; }
 .page-title { font-size:1.35rem; font-weight:800; letter-spacing:-.02em; margin:0 0 2px; color:var(--wt-text); }
 .page-sub { color:var(--wt-muted); font-size:.82rem; margin-bottom:12px; }
@@ -2311,8 +2313,129 @@ def _health_strip() -> None:
         _show(_style_base(pd.DataFrame(fresh).style.hide(axis="index")).map(lambda v: f"color:{_staleness_color(str(v))};font-weight:600", subset=["距今"]), width="stretch")
         runs = _runs_count(); st.caption(f"SQLite runs: {runs}" if runs >= 0 else "SQLite 不可用")
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _gold_snapshot() -> dict:
+    from whaletrail.gold_dynamics import gold_snapshot
+    return gold_snapshot(cache_dir=DATA_CACHE_DIR, db_path=DB_PATH)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _gold_events() -> list[dict]:
+    try:
+        import yaml
+        raw = yaml.safe_load((DATA_ROOT / "config" / "gold_events.yaml").read_text(encoding="utf-8"))
+        return raw.get("events") or [] if isinstance(raw, dict) else []
+    except Exception:
+        return []
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _gold_news() -> list[dict]:
+    try:
+        import json
+        data = json.loads((RESULTS_DIR / "gold_news.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _gnum(v) -> str:
+    try:
+        return "—" if v is None or pd.isna(v) else f"{float(v):,.2f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _gdirection(v) -> str:
+    if v is True:
+        return "上"
+    if v is False:
+        return "下"
+    return "—"
+
+
+def page_gold() -> None:
+    _page_header("黄金中枢", "行情 / 动态 / 筹码 / 资讯 · 只读 · PAXG 为 24/7 代币化黄金代理（非银行牌价/非境内黄金）")
+    snap = _gold_snapshot()
+    d = snap.get("daily", {})
+    gld = d.get("GLD", {})
+    paxg = snap.get("paxg", {})
+    cot = snap.get("cot", {})
+    etf = snap.get("etf", {})
+    der = snap.get("derived", {})
+    vix = d.get("^VIX", {})
+    dxy = d.get("DX-Y.NYB", {})
+
+    def color(v):
+        return _num_color(v if v is not None else 0.0)
+
+    _card_row([
+        {"label": "PAXG 10m", "value": _gnum(paxg.get("close")), "delta": _fmt_pct(paxg.get("ret_24h")), "delta_color": color(paxg.get("ret_24h")), "sub": f"{paxg.get('ts') or '—'} UTC", "accent": "#e6b450"},
+        {"label": "GLD 日线", "value": _gnum(gld.get("close")), "delta": _fmt_pct(gld.get("ret1")), "delta_color": color(gld.get("ret1")), "sub": f"{gld.get('date') or '—'} · 20d {_fmt_pct(gld.get('ret20'))}", "accent": "#38bdf8"},
+        {"label": "VIX", "value": _gnum(vix.get("close")), "delta": _fmt_pct(vix.get("ret1")), "delta_color": color(vix.get("ret1")), "sub": "恐慌指数", "accent": "#f87171"},
+        {"label": "美元指数", "value": _gnum(dxy.get("close")), "delta": _fmt_pct(dxy.get("ret20")), "delta_color": color(dxy.get("ret20")), "sub": "DX-Y.NYB · 20日", "accent": "#a78bfa"},
+    ], cols=4)
+
+    _sec("行情")
+    rows = []
+    for sym, r in d.items():
+        if not r.get("available"):
+            rows.append({"标的": sym, "收盘": "—", "1日": "—", "5日": "—", "20日": "—", "MA20": "—", "MA50": "—", "MA200": "—", "20d波动": "—"})
+            continue
+        rows.append({
+            "标的": sym,
+            "收盘": _gnum(r.get("close")),
+            "1日": r.get("ret1"),
+            "5日": r.get("ret5"),
+            "20日": r.get("ret20"),
+            "MA20": _gdirection(r.get("above20")),
+            "MA50": _gdirection(r.get("above50")),
+            "MA200": _gdirection(r.get("above200")),
+            "20d波动": r.get("vol20"),
+        })
+    view = pd.DataFrame(rows)
+    styled = _style_base(view.style.hide(axis="index")).format({
+        "1日": "{:+.2%}", "5日": "{:+.2%}", "20日": "{:+.2%}", "20d波动": "{:+.1f}%",
+    }, na_rep="—")
+    styled = styled.map(_num_style, subset=["1日", "5日", "20日"])
+    _show(styled, width="stretch")
+
+    _sec("动态")
+    ma20, ma50, ma200 = der.get("gld_ma_align", (None, None, None))
+    _card_row([
+        {"label": "GLD/GDX", "value": _gnum(der.get("gld_gdx")), "sub": "黄金 / 金矿股", "accent": "#e6b450"},
+        {"label": "GLD/SLV", "value": _gnum(der.get("gld_slv")), "sub": "金银比", "accent": "#38bdf8"},
+        {"label": "TIP/TLT", "value": _gnum(der.get("tip_tlt")), "sub": "实际利率代理", "accent": "#4ade80"},
+        {"label": "GLD 均线", "value": f"MA20 {_gdirection(ma20)} · MA50 {_gdirection(ma50)} · MA200 {_gdirection(ma200)}", "sub": "价格在均线上/下", "accent": "#fbbf24"},
+    ], cols=4)
+
+    _sec("筹码")
+    _card_row([
+        {"label": "COT 报告日", "value": cot.get("report_date") or "—", "sub": "CFTC 周频 · disaggregated", "accent": "#e6b450"},
+        {"label": "管理基金净多", "value": _gnum(cot.get("managed_net")), "delta": f"z {_gnum(cot.get('managed_net_z'))}", "delta_color": color(cot.get("managed_net_z")), "sub": "过去 52 周 z-score", "accent": "#38bdf8"},
+        {"label": "GLD 吨数", "value": _gnum(etf.get("tonnes")), "delta": f"30d {_gnum(etf.get('tonnes_change30'))}", "delta_color": color(etf.get("tonnes_change30")), "sub": f"{etf.get('trade_date') or '—'} · SPDR", "accent": "#4ade80"},
+        {"label": "ETF 总值", "value": _gnum(etf.get("total_nav")), "sub": "总净值（美元）", "accent": "#fbbf24"},
+    ], cols=4)
+    st.caption("COT disaggregated 最早 2006-06-13，此前为空；GLD 持仓来自 SPDR 官方 archive。")
+
+    _sec("资讯")
+    events = _gold_events()
+    if events:
+        for ev in sorted(events, key=lambda x: x.get("date", ""))[:8]:
+            st.markdown(f"• **{ev.get('date')}** {ev.get('name')}" + (f" — {ev.get('note')}" if ev.get("note") else ""))
+    else:
+        st.caption("暂无宏观事件。bot 每天维护 config/gold_events.yaml。")
+    news = _gold_news()
+    if news:
+        for n in news[:8]:
+            st.markdown(f"• [{n.get('title')}]({n.get('link')})")
+    else:
+        st.caption("暂无关键资讯。")
+
+
 PAGE_DEFS: list[tuple[str, str, Any]] = [
     ("similar", "相似选股", page_similar),
+    ("gold", "黄金中枢", page_gold),
     ("boards", "板块指数", page_boards),
     ("arena", "炒股擂台", page_arena),
     ("minute", "盘中", page_minute),
@@ -2331,20 +2454,16 @@ def _topbar(active: str) -> str:
     for key, label, _ in PAGE_DEFS:
         cls = "top-link active" if key == active else "top-link"
         links.append(f"<a class='{cls}' href='?page={key}'>{label}</a>")
+    refresh = f"<a class='top-refresh' href='?page={active}' title='刷新'>⟳</a>"
     return (
         "<div class='topbar'>"
         "<div class='brand'><div class='brand-title'>WhaleTrail</div>"
         "<div class='brand-sub'>READ-ONLY</div></div>"
-        f"<div class='top-links'>{''.join(links)}</div>"
+        f"<div class='top-links'>{''.join(links)}{refresh}</div>"
         "</div>"
     )
 
 active_key = _page_key()
-head_left, head_right = st.columns([9, 1])
-with head_left:
-    st.markdown(_topbar(active_key), unsafe_allow_html=True)
-with head_right:
-    if st.button("刷新"):
-        st.cache_data.clear(); st.rerun()
+st.markdown(_topbar(active_key), unsafe_allow_html=True)
 PAGE_FN[active_key]()
 _health_strip()
