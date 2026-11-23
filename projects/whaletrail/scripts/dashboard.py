@@ -2339,6 +2339,29 @@ def _gold_news() -> list[dict]:
         return []
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _gold_bars() -> dict:
+    import sqlite3
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        rows = conn.execute(
+            "SELECT ts, open, high, low, close, volume FROM gold_10m_kline "
+            "ORDER BY ts DESC LIMIT 240"
+        ).fetchall()
+        conn.close()
+    except Exception:
+        return {}
+    rows = list(reversed(rows))
+    return {
+        "trade_date": [r[0] for r in rows],
+        "open": [r[1] for r in rows],
+        "high": [r[2] for r in rows],
+        "low": [r[3] for r in rows],
+        "close": [r[4] for r in rows],
+        "volume": [r[5] for r in rows],
+    }
+
+
 def _gnum(v) -> str:
     try:
         return "—" if v is None or pd.isna(v) else f"{float(v):,.2f}"
@@ -2399,6 +2422,14 @@ def page_gold() -> None:
     }, na_rep="—")
     styled = styled.map(_num_style, subset=["1日", "5日", "20日"])
     _show(styled, width="stretch")
+
+    _sec("PAXG 实时 K 线")
+    bars = _gold_bars()
+    if bars and len(bars.get("close") or []) >= 2:
+        df = _ohlc_from_bars(bars, 240)
+        _render_kline_panel(df, "PAXG 10m · 最近 240 根（UTC）", bars=bars, slice_n=240)
+    else:
+        st.caption("暂无 PAXG 10m K 线。")
 
     _sec("动态")
     ma20, ma50, ma200 = der.get("gld_ma_align", (None, None, None))
