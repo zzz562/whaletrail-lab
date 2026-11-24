@@ -22,6 +22,8 @@ from typing import Optional
 
 import click
 
+from whaletrail.strategy.registry import list_strategies
+
 # ---------------------------------------------------------------------------
 # Lazy imports for modules that may not be fully built yet.
 # ---------------------------------------------------------------------------
