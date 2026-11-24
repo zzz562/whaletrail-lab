@@ -110,6 +110,53 @@ def gold_backtest(mode: str, capital: float, cost: float) -> None:
     )
 
 
+@gold.command("news")
+@click.option("--out", default=str(RESULTS / "gold_news.json"), show_default=True)
+def gold_news(out: str) -> None:
+    """Print stored RSS keyword news items (no LLM)."""
+    try:
+        items = json.loads(Path(out).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        click.echo("暂无资讯。")
+        return
+    for item in items[:20]:
+        click.echo(f"- {item.get('pub', '—')} {item.get('title', '')}  {item.get('link', '')}")
+
+
+@gold.command("events")
+@click.option("--days", default=14, show_default=True)
+def gold_events(days: int) -> None:
+    """Print upcoming macro events within --days from gold_events.yaml."""
+    import yaml
+    from datetime import date, timedelta
+
+    path = ROOT / "config" / "gold_events.yaml"
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        events = raw.get("events") or [] if isinstance(raw, dict) else []
+    except (OSError, yaml.YAMLError):
+        click.echo("gold_events.yaml 不可读。")
+        return
+    if not events:
+        click.echo("事件日历为空（bot 每天维护 config/gold_events.yaml）。")
+        return
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    upcoming = []
+    for e in events:
+        try:
+            d = date.fromisoformat(str(e.get("date")))
+        except ValueError:
+            continue
+        if today <= d <= horizon:
+            upcoming.append(e)
+    for e in sorted(upcoming, key=lambda x: str(x.get("date"))):
+        line = f"- {e.get('date')} {e.get('name', '')}"
+        if e.get("note"):
+            line += f" — {e.get('note')}"
+        click.echo(line)
+
+
 @gold.command("status")
 def gold_status() -> None:
     """Print the latest gold data/paper status probes."""

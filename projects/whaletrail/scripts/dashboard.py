@@ -2496,7 +2496,7 @@ def page_gold() -> None:
     with c2:
         gran = st.selectbox("周期", ["10m", "5m"], key="gold_kline_gran", disabled=(view == "日线"), help="5m 更细，10m 更平滑")
     with c3:
-        win = st.selectbox("时间窗", ["24h", "48h", "96h", "144h"], key="gold_kline_win", disabled=(view == "日线"))
+        win = st.selectbox("时间窗", ["24h", "48h", "7d", "14d"], key="gold_kline_win", disabled=(view == "日线"))
     if view == "日线":
         dwin = st.selectbox("日线窗", ["120日", "250日", "500日", "全部"], key="gold_kline_dwin")
         dl = {"120日": 120, "250日": 250, "500日": 500, "全部": 0}[dwin]
@@ -2515,14 +2515,14 @@ def page_gold() -> None:
         else:
             st.caption("暂无 GLD 日线缓存。")
     else:
-        hours = {"24h": 24, "48h": 48, "96h": 96, "144h": 144}[win]
+        hours = {"24h": 24, "48h": 48, "7d": 168, "14d": 336}[win]
         limit = hours * (6 if gran == "10m" else 12)
         bars = _gold_bars(gran, limit)
         if bars and len(bars.get("close") or []) >= 2:
             df = _ohlc_from_bars(bars, limit)
             _render_kline_panel(
                 df,
-                f"PAXG {gran} · 最近 {hours} 小时（UTC，自动缩放 y 轴）",
+                f"PAXG {gran} · 最近 {win}（UTC，自动缩放 y 轴）",
                 bars=bars,
                 slice_n=limit,
                 zero_baseline=False,
