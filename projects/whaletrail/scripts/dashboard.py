@@ -2342,13 +2342,15 @@ def _gold_news() -> list[dict]:
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _gold_bars() -> dict:
+def _gold_bars(granularity: str, limit: int) -> dict:
     import sqlite3
+    table = "gold_10m_kline" if granularity == "10m" else "gold_5m_kline"
     try:
         conn = sqlite3.connect(DB_PATH)
         rows = conn.execute(
-            "SELECT ts, open, high, low, close, volume FROM gold_10m_kline "
-            "ORDER BY ts DESC LIMIT 240"
+            f"SELECT ts, open, high, low, close, volume FROM {table} "
+            "ORDER BY ts DESC LIMIT ?",
+            (int(limit),),
         ).fetchall()
         conn.close()
     except Exception:
@@ -2467,12 +2469,27 @@ def page_gold() -> None:
     _show(styled, width="stretch")
 
     _sec("PAXG 实时 K 线")
-    bars = _gold_bars()
+    c1, c2, _ = st.columns([1, 1, 2])
+    with c1:
+        gran = st.selectbox("周期", ["10m", "5m"], key="gold_kline_gran", help="5m 更细，10m 更平滑")
+    with c2:
+        win = st.selectbox("时间窗", ["4h", "12h", "24h", "40h"], key="gold_kline_win")
+    hours = {"4h": 4, "12h": 12, "24h": 24, "40h": 40}[win]
+    bars_per_hour = 6 if gran == "10m" else 12
+    limit = hours * bars_per_hour
+    bars = _gold_bars(gran, limit)
     if bars and len(bars.get("close") or []) >= 2:
-        df = _ohlc_from_bars(bars, 240)
-        _render_kline_panel(df, "PAXG 10m · 最近 240 根（UTC）", bars=bars, slice_n=240, zero_baseline=False)
+        df = _ohlc_from_bars(bars, limit)
+        _render_kline_panel(
+            df,
+            f"PAXG {gran} · 最近 {hours} 小时（UTC，自动缩放 y 轴）",
+            bars=bars,
+            slice_n=limit,
+            zero_baseline=False,
+        )
+        st.caption("Altair 图表支持悬停看 OHLC 与量；拖拽缩放/平移由 Streamlit 图表工具栏提供，视浏览器可用性而定。")
     else:
-        st.caption("暂无 PAXG 10m K 线。")
+        st.caption("暂无 PAXG K 线。")
 
     _sec("动态")
     ma20, ma50, ma200 = der.get("gld_ma_align", (None, None, None))
