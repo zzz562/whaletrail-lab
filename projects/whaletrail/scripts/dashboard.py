@@ -2407,6 +2407,27 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(rows), pd.DataFrame([dict(r) for r in series])
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _gold_daily_bars(limit: int) -> dict:
+    try:
+        from whaletrail.data.cache import ParquetCache
+        df = ParquetCache(DATA_CACHE_DIR).get("GLD")
+    except Exception:
+        return {}
+    if df is None or df.empty:
+        return {}
+    if limit:
+        df = df.tail(int(limit))
+    return {
+        "trade_date": [str(pd.Timestamp(i).date()) for i in df.index],
+        "open": df["open"].tolist(),
+        "high": df["high"].tolist(),
+        "low": df["low"].tolist(),
+        "close": df["close"].tolist(),
+        "volume": df["volume"].tolist() if "volume" in df.columns else [],
+    }
+
+
 def _gnum(v) -> str:
     try:
         return "—" if v is None or pd.isna(v) else f"{float(v):,.2f}"
@@ -2468,28 +2489,47 @@ def page_gold() -> None:
     styled = styled.map(_num_style, subset=["1日", "5日", "20日"])
     _show(styled, width="stretch")
 
-    _sec("PAXG 实时 K 线")
-    c1, c2, _ = st.columns([1, 1, 2])
+    _sec("PAXG / GLD K 线")
+    c1, c2, c3, _ = st.columns([1, 1, 1, 1])
     with c1:
-        gran = st.selectbox("周期", ["10m", "5m"], key="gold_kline_gran", help="5m 更细，10m 更平滑")
+        view = st.selectbox("视图", ["分时", "日线"], key="gold_kline_view")
     with c2:
-        win = st.selectbox("时间窗", ["4h", "12h", "24h", "40h"], key="gold_kline_win")
-    hours = {"4h": 4, "12h": 12, "24h": 24, "40h": 40}[win]
-    bars_per_hour = 6 if gran == "10m" else 12
-    limit = hours * bars_per_hour
-    bars = _gold_bars(gran, limit)
-    if bars and len(bars.get("close") or []) >= 2:
-        df = _ohlc_from_bars(bars, limit)
-        _render_kline_panel(
-            df,
-            f"PAXG {gran} · 最近 {hours} 小时（UTC，自动缩放 y 轴）",
-            bars=bars,
-            slice_n=limit,
-            zero_baseline=False,
-        )
-        st.caption("Altair 图表支持悬停看 OHLC 与量；拖拽缩放/平移由 Streamlit 图表工具栏提供，视浏览器可用性而定。")
+        gran = st.selectbox("周期", ["10m", "5m"], key="gold_kline_gran", disabled=(view == "日线"), help="5m 更细，10m 更平滑")
+    with c3:
+        win = st.selectbox("时间窗", ["24h", "48h", "96h", "144h"], key="gold_kline_win", disabled=(view == "日线"))
+    if view == "日线":
+        dwin = st.selectbox("日线窗", ["120日", "250日", "500日", "全部"], key="gold_kline_dwin")
+        dl = {"120日": 120, "250日": 250, "500日": 500, "全部": 0}[dwin]
+        bars = _gold_daily_bars(dl)
+        n = len(bars.get("close") or [])
+        if bars and n >= 2:
+            df = _ohlc_from_bars(bars, n)
+            _render_kline_panel(
+                df,
+                f"GLD 日线 · 最近 {dwin}（自动缩放 y 轴）",
+                bars=bars,
+                slice_n=n,
+                zero_baseline=False,
+            )
+            st.caption("日线源 = `data_cache/GLD.parquet`；分时源 = Binance PAXG。")
+        else:
+            st.caption("暂无 GLD 日线缓存。")
     else:
-        st.caption("暂无 PAXG K 线。")
+        hours = {"24h": 24, "48h": 48, "96h": 96, "144h": 144}[win]
+        limit = hours * (6 if gran == "10m" else 12)
+        bars = _gold_bars(gran, limit)
+        if bars and len(bars.get("close") or []) >= 2:
+            df = _ohlc_from_bars(bars, limit)
+            _render_kline_panel(
+                df,
+                f"PAXG {gran} · 最近 {hours} 小时（UTC，自动缩放 y 轴）",
+                bars=bars,
+                slice_n=limit,
+                zero_baseline=False,
+            )
+            st.caption("Altair 图表支持悬停看 OHLC 与量；拖拽缩放/平移由 Streamlit 图表工具栏提供，视浏览器可用性而定。")
+        else:
+            st.caption("暂无 PAXG K 线。")
 
     _sec("动态")
     ma20, ma50, ma200 = der.get("gld_ma_align", (None, None, None))

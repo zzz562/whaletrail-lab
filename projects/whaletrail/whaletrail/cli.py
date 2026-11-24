@@ -1,133 +1,132 @@
-"""WhaleTrail CLI — paper trading & backtesting command-line interface.
+"""WhaleTrail CLI — gold module entry points + legacy data/strategy helpers.
 
-Usage
------
+Examples
+--------
 .. code-block:: bash
 
-    python -m whaletrail.cli data fetch --symbol GLD --start 2020-01-01 --end 2024-12-31
-    python -m whaletrail.cli backtest run --strategy gold_sma --symbols GLD --start 2018-01-01 --end 2024-12-31 --cash 100000
-    python -m whaletrail.cli backtest report --run-id 1
-    python -m whaletrail.cli strategy list
-    python -m whaletrail.cli strategy info --name ma_cross
+    python -m whaletrail.cli data fetch --symbol GLD --start 2006-01-01 --end 2026-11-24
+    python -m whaletrail.cli strategies
+    python -m whaletrail.cli gold snapshot
+    python -m whaletrail.cli gold backtest --mode 5m
+    python -m whaletrail.cli gold status
 """
 
 from __future__ import annotations
 
-import importlib
 import json
+import subprocess
 import sys
-from datetime import datetime, date
+from datetime import date
 from pathlib import Path
-from typing import Optional
 
 import click
 
 from whaletrail.strategy.registry import list_strategies
 
-# ---------------------------------------------------------------------------
-# Lazy imports for modules that may not be fully built yet.
-# ---------------------------------------------------------------------------
-
-
-def _import_data():
-    """Import data module; raise with a helpful message if unavailable."""
-    try:
-        return importlib.import_module("whaletrail.data")
-    except ImportError:
-        raise click.ClickException(
-            "The whaletrail.data module is not available.  "
-            "Build it first (Phase 1 of the PLAN)."
-        )
-
-
-def _import_engine():
-    try:
-        return importlib.import_module("whaletrail.engine")
-    except ImportError:
-        raise click.ClickException(
-            "The whaletrail.engine module is not available.  "
-            "Build it first (Phase 2 of the PLAN)."
-        )
-
-
-
-
-# ---------------------------------------------------------------------------
-# CLI root
-# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
+DB = RESULTS / "whaletrail.db"
+CACHE = ROOT / "data_cache"
 
 
 @click.group()
 @click.version_option(version="0.1.0", prog_name="whaletrail")
 def main() -> None:
-    """WhaleTrail -- multi-market paper trading & backtesting system."""
+    """WhaleTrail -- gold observation + paper trading + legacy data tools."""
 
 
+# ── data ────────────────────────────────────────────────────────
 @main.group()
 def data() -> None:
-    """Download and cache market data."""
+    """Download and cache daily OHLCV data."""
 
 
 @data.command("fetch")
-@click.option("--symbol", "-s", required=True, help="Symbol to fetch (e.g. GLD, SPY, AAPL).")
+@click.option("--symbol", "-s", required=True, help="Symbol (e.g. GLD, GC=F, ^VIX, DX-Y.NYB).")
 @click.option("--start", required=True, help="Start date (YYYY-MM-DD).")
 @click.option("--end", required=True, help="End date (YYYY-MM-DD).")
-@click.option(
-    "--cache-dir",
-    default="data/cache",
-    show_default=True,
-    help="Directory for local parquet cache.",
-)
+@click.option("--cache-dir", default=str(CACHE), show_default=True)
 def data_fetch(symbol: str, start: str, end: str, cache_dir: str) -> None:
-    """Fetch historical OHLCV data for SYMBOL and cache locally."""
-    data_mod = _import_data()
+    """Fetch historical daily OHLCV for SYMBOL and merge into the Parquet cache."""
+    from whaletrail.data.yfinance_source import YFinanceSource
 
-    try:
-        source = data_mod.get_source(symbol)  # type: ignore[attr-defined]
-    except Exception as exc:
-        raise click.ClickException(f"Failed to get data source for {symbol}: {exc}")
-
-    click.echo(f"⬇  Fetching {symbol} from {start} to {end} …")
-
-    try:
-        df = source.get_daily(symbol, start, end)
-    except Exception as exc:
-        raise click.ClickException(f"Data fetch failed: {exc}")
-
+    src = YFinanceSource(cache_dir)
+    df = src.get_daily(symbol, date.fromisoformat(start), date.fromisoformat(end))
     if df is None or df.empty:
-        raise click.ClickException(f"No data returned for {symbol} in [{start}, {end}].")
-
-    # Cache.
-    cache_path = Path(cache_dir) / f"{symbol}.parquet"
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(cache_path)
-
-    click.echo(
-        f"✅  Cached {len(df)} rows to {cache_path}  "
-        f"[{df.index[0]} → {df.index[-1]}]"
-    )
-
-
-# ---------------------------------------------------------------------------
-# backtest
-# ---------------------------------------------------------------------------
-
-
-
-# ---------------------------------------------------------------------------
-# backtest -- use scripts/run-backtest.py instead
-# (CLI backtest is deprecated; the standalone script is the canonical entry point)
-# ---------------------------------------------------------------------------
-
-
-@main.group()
-def backtest() -> None:
-    """Run backtests (see scripts/run-backtest.py for full functionality)."""
-    click.echo("Use scripts/run-backtest.py for backtesting. See docs/SCOPE.md.")
+        raise click.ClickException(f"No data returned for {symbol}.")
+    click.echo(f"{symbol}: {len(df)} rows  {df.index.min().date()} → {df.index.max().date()}")
 
 
 @main.command("strategies")
-def list_strats() -> None:
-    """List all registered strategies."""
+def strategies() -> None:
+    """List registered strategies."""
     for name in list_strategies():
         click.echo(name)
+
+
+# ── gold ────────────────────────────────────────────────────────
+@main.group()
+def gold() -> None:
+    """Gold observation, backtest, and paper status."""
+
+
+@gold.command("snapshot")
+@click.option("--db", default=str(DB), show_default=True)
+@click.option("--cache", default=str(CACHE), show_default=True)
+def gold_snapshot(db: str, cache: str) -> None:
+    """Print the deterministic gold snapshot (no LLM)."""
+    from whaletrail.gold_dynamics import gold_snapshot
+
+    snap = gold_snapshot(cache_dir=cache, db_path=db)
+    d = snap["daily"]
+    gld = d.get("GLD", {})
+    paxg = snap["paxg"]
+    cot = snap["cot"]
+    etf = snap["etf"]
+
+    def f(v, digits=2):
+        return "—" if v is None else f"{v:.{digits}f}"
+
+    def pct(v):
+        return "—" if v is None else f"{v * 100:+.2f}%"
+
+    click.echo("🥇 黄金中枢快照")
+    click.echo(f"PAXG 10m  {f(paxg.get('close'))}  ({paxg.get('ts') or '—'} UTC)  24h {pct(paxg.get('ret_24h'))}")
+    click.echo(f"GLD 日线  {f(gld.get('close'))}  ({gld.get('date') or '—'})  1d {pct(gld.get('ret1'))}  20d {pct(gld.get('ret20'))}")
+    click.echo(f"COT 报告 {cot.get('report_date') or '—'}  管理基金净 {f(cot.get('managed_net'))}  z {f(cot.get('managed_net_z'))}")
+    click.echo(f"GLD 持仓 {etf.get('trade_date') or '—'}  {f(etf.get('tonnes'))} 吨  30d {f(etf.get('tonnes_change30'))} 吨")
+
+
+@gold.command("backtest")
+@click.option("--mode", default="5m", type=click.Choice(["5m", "10m", "daily"]), show_default=True)
+@click.option("--capital", default=100000.0, show_default=True)
+@click.option("--cost", default=0.005, show_default=True)
+def gold_backtest(mode: str, capital: float, cost: float) -> None:
+    """Run the 10-trader backtest sandbox via scripts/gold-backtest.py."""
+    script = ROOT / "scripts" / "gold-backtest.py"
+    subprocess.run(
+        [sys.executable, str(script), "--mode", mode, "--capital", str(capital), "--cost", str(cost)],
+        check=False,
+    )
+
+
+@gold.command("status")
+def gold_status() -> None:
+    """Print the latest gold data/paper status probes."""
+    for name, path in (
+        ("gold-intraday", RESULTS / "gold-intraday-status.json"),
+        ("gold-paper", RESULTS / "gold-paper-status.json"),
+    ):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            click.echo(f"{name}: 无状态文件")
+            continue
+        click.echo(f"{name}: updated={data.get('updated_at') or data.get('phases', {}).get('loop', {}).get('completed_at') or '—'}")
+        if name == "gold-paper" and isinstance(data.get("traders"), dict):
+            for trader, st in sorted(data["traders"].items()):
+                click.echo(f"  {trader:<14} equity={st.get('equity', 0):>12,.2f}  pending={st.get('pending')}")
+
+
+if __name__ == "__main__":
+    main()
