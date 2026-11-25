@@ -13,7 +13,7 @@ insights/
 └── README.md
 ```
 
-原始抓取缓存、完整 PDF、全市场明细放在 `results/insights/`（被 `.gitignore` 忽略），不提交。
+原始抓取缓存、完整 PDF、全市场明细放在 `projects/whaletrail/results/insights/`（被 `.gitignore` 忽略），不提交。
 
 ## 报告索引
 
