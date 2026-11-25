@@ -168,7 +168,8 @@ def establish_events() -> None:
     by_prov = mfg.groupby("PROVINCE").size().sort_values(ascending=False)
     print("\n[events] 制造业「设立子公司」公告数（2018-2025，按总部省份）")
     print(by_prov.head(15).to_string())
-    by_prov.to_csv(DATA_DIR / "establish_subsidiary_by_province.csv")
+    by_prov.rename("announcements").rename_axis("province").to_csv(
+        DATA_DIR / "establish_subsidiary_by_province.csv")
 
     located = mfg[mfg["title_province"] != ""]
     cross = located[located["title_province"] != located["PROVINCE"]]
