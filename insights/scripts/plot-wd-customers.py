@@ -81,7 +81,7 @@ def capex() -> None:
         sub = sub.sort_values("year")
         ax.plot(sub["year"], sub["capex_yi"], marker="o", label=name, color=COLORS[name])
     ax.set_ylabel("资本开支（亿元）")
-    ax.set_title("资本开支：立讯 2025 年重新加速，旭创 2026 年大幅抬升")
+    ax.set_title("资本开支：立讯 2025 年重新加速，旭创 2025 年维持高位")
     ax.legend(frameon=False)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
