@@ -9,6 +9,7 @@ insights/
 ├── YYYY-MM-DD-<topic>.md      # 报告正文
 ├── data/                      # 报告用的小型聚合 CSV（可提交）
 ├── attachments/               # 图表 PNG（可提交）
+├── scripts/                   # 复现脚本
 └── README.md
 ```
 
@@ -24,9 +25,9 @@ insights/
 
 | 脚本 | 作用 |
 |---|---|
-| `scripts/insights/ashare-regional-financials.py` | 东财年度财务抓取；省份/区域份额、集中度、中位数、江苏/苏州/昆山 |
-| `scripts/insights/ashare-regional-disclosure.py` | 分地区主营构成披露粒度测试 |
-| `scripts/insights/ashare-regional-text.py` | 公告关键词、设立子公司事件、年报文本抽样 |
-| `scripts/insights/plot-regional-shift.py` | 报告图表 |
+| `insights/scripts/ashare-regional-financials.py` | 东财年度财务抓取；省份/区域份额、集中度、中位数、江苏/苏州/昆山 |
+| `insights/scripts/ashare-regional-disclosure.py` | 分地区主营构成披露粒度测试 |
+| `insights/scripts/ashare-regional-text.py` | 公告关键词、设立子公司事件、年报文本抽样 |
+| `insights/scripts/plot-regional-shift.py` | 报告图表 |
 
-运行环境与命令见每份报告的“复现”一节。数据抓取在 Mac mini 上执行，读取 `results/whaletrail.db`。
+运行环境与命令见每份报告的“复现”一节。数据抓取在 Mac mini 上执行，读取 `projects/whaletrail/results/whaletrail.db`。

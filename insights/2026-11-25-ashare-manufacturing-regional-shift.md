@@ -3,7 +3,7 @@
 **日期**：2026-11-25  
 **范围**：2015–2025 年，重点 2018–2025  
 **主体**：whaletrail / wd，昆山视角，全国对照  
-**数据**：本地 SQLite（`results/whaletrail.db`）+ 东方财富 F10 年报数据 + 巨潮资讯公告/年报文本
+**数据**：本地 SQLite（`projects/whaletrail/results/whaletrail.db`）+ 东方财富 F10 年报数据 + 巨潮资讯公告/年报文本
 
 ---
 
@@ -444,30 +444,30 @@
 
 ### 4.5 复现
 
-在 Mac mini 的 `projects/whaletrail` 下：
+在 Mac mini 的仓库根目录（`~/Projects/whaletrail-lab`）下：
 
 ```bash
 # 1) 年度财务（2015–2025）
-.venv/bin/python scripts/insights/ashare-regional-financials.py fetch
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py fetch
 
 # 2) 制造业公司注册地址/省份
-.venv/bin/python scripts/insights/ashare-regional-financials.py orginfo-all
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py orginfo-all
 
 # 3) 省份份额、集中度、中位数、江苏/苏州/昆山
-.venv/bin/python scripts/insights/ashare-regional-financials.py report
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py report
 
 # 4) 分地区收入披露覆盖率
-.venv/bin/python scripts/insights/ashare-regional-disclosure.py --sample 300
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-disclosure.py --sample 300
 
 # 5) 公告关键词与设立子公司事件
-.venv/bin/python scripts/insights/ashare-regional-text.py announcements
-.venv/bin/python scripts/insights/ashare-regional-text.py events
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-text.py announcements
+projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-text.py events
 
 # 6) 年报文本抽样（需要 pypdf）
-PYTHONPATH=/tmp/pdflib .venv/bin/python scripts/insights/ashare-regional-text.py annualreports
+PYTHONPATH=/tmp/pdflib projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-text.py annualreports
 
 # 7) 图表
-.venv/bin/python scripts/insights/plot-regional-shift.py
+projects/whaletrail/.venv/bin/python insights/scripts/plot-regional-shift.py
 ```
 
 注意：东财接口有速率限制，脚本已内置 0.1–0.25 秒间隔和重试；全量 `orginfo-all` 约 10 分钟，`events` 约 2 分钟，年报抽样约 2 分钟。`pypdf` 目前只装在 `/tmp/pdflib`，未写入项目依赖；如果要产品化，应加入 `requirements.txt` 并做 PDF 解析的回归测试。

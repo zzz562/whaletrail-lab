@@ -6,9 +6,9 @@
 按公司注册地/总部所在省份汇总——不是按工厂所在地拆分，见报告口径说明。
 
 Usage:
-  .venv/bin/python scripts/insights/ashare-regional-financials.py fetch
-  .venv/bin/python scripts/insights/ashare-regional-financials.py orginfo
-  .venv/bin/python scripts/insights/ashare-regional-financials.py report
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py fetch
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py orginfo
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-financials.py report
 """
 
 from __future__ import annotations
@@ -21,10 +21,11 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = ROOT / "results" / "whaletrail.db"
-CACHE_DIR = ROOT / "results" / "insights"
-DATA_DIR = ROOT / "insights" / "data"
+REPO = Path(__file__).resolve().parents[2]
+PROJECT = REPO / "projects" / "whaletrail"
+DB_PATH = PROJECT / "results" / "whaletrail.db"
+CACHE_DIR = PROJECT / "results" / "insights"
+DATA_DIR = REPO / "insights" / "data"
 
 BASE = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
 HEADERS = {

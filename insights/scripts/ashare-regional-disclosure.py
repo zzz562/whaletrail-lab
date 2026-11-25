@@ -10,7 +10,7 @@
 - ``none``          没有分地区口径
 
 Usage:
-  .venv/bin/python scripts/insights/ashare-regional-disclosure.py --sample 300
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-disclosure.py --sample 300
 """
 
 from __future__ import annotations
@@ -23,10 +23,11 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = ROOT / "results" / "whaletrail.db"
-CACHE_DIR = ROOT / "results" / "insights"
-DATA_DIR = ROOT / "insights" / "data"
+REPO = Path(__file__).resolve().parents[2]
+PROJECT = REPO / "projects" / "whaletrail"
+DB_PATH = PROJECT / "results" / "whaletrail.db"
+CACHE_DIR = PROJECT / "results" / "insights"
+DATA_DIR = REPO / "insights" / "data"
 
 BASE = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
 HEADERS = {

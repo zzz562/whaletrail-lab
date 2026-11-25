@@ -8,8 +8,8 @@
    「基地/子公司/项目/工厂/产能/建设/投产/搬迁」同窗的上下文。
 
 Usage:
-  .venv/bin/python scripts/insights/ashare-regional-text.py announcements
-  .venv/bin/python scripts/insights/ashare-regional-text.py annualreports
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-text.py announcements
+  projects/whaletrail/.venv/bin/python insights/scripts/ashare-regional-text.py annualreports
 """
 
 from __future__ import annotations
@@ -26,10 +26,11 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = ROOT / "results" / "whaletrail.db"
-CACHE_DIR = ROOT / "results" / "insights"
-DATA_DIR = ROOT / "insights" / "data"
+REPO = Path(__file__).resolve().parents[2]
+PROJECT = REPO / "projects" / "whaletrail"
+DB_PATH = PROJECT / "results" / "whaletrail.db"
+CACHE_DIR = PROJECT / "results" / "insights"
+DATA_DIR = REPO / "insights" / "data"
 
 CNINFO_QUERY = "http://www.cninfo.com.cn/new/hisAnnouncement/query"
 CNINFO_STOCK = "http://www.cninfo.com.cn/new/data/szse_stock.json"
