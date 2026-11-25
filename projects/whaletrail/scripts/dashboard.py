@@ -8,7 +8,7 @@ No tab bar — the query string is the only switch.
 from __future__ import annotations
 
 import json, logging, os, subprocess, sys, time, urllib.request
-from datetime import date, datetime, time as dtime, timedelta
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -2381,6 +2381,14 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
     ).fetchall()
     series = conn.execute("SELECT trader, ts, equity FROM gold_paper_equity ORDER BY ts").fetchall()
     conn.close()
+    series_df = pd.DataFrame([dict(r) for r in series])
+    dd_map: dict[str, float] = {}
+    if not series_df.empty:
+        for trader, grp in series_df.groupby("trader"):
+            eq_series = pd.to_numeric(grp["equity"], errors="coerce").dropna()
+            if not eq_series.empty:
+                peak = eq_series.cummax()
+                dd_map[trader] = float((eq_series / peak - 1.0).min())
     fmap = {r["trader"]: {"commission": r["commission"] or 0.0, "trades": r["n"]} for r in fills}
     initial = 100000.0
     pending_map = {}
@@ -2398,13 +2406,14 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
             "trader": r["trader"],
             "equity": r["equity"],
             "return": ret,
+            "maxDD": dd_map.get(r["trader"], 0.0),
             "trades": f["trades"],
             "commission": f["commission"],
             "cost_ratio": (f["commission"] / initial) if initial else 0.0,
             "qty": r["qty"],
             "pending": pending_map.get(r["trader"]),
         })
-    return pd.DataFrame(rows), pd.DataFrame([dict(r) for r in series])
+    return pd.DataFrame(rows), series_df
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -2443,8 +2452,41 @@ def _gdirection(v) -> str:
     return "—"
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _gold_backtest_table() -> pd.DataFrame:
+    try:
+        import yaml as _yaml
+        from whaletrail.gold_traders import (
+            PERIODS_PER_YEAR_5M,
+            backtest,
+            load_bars_5m,
+        )
+        cfg = _yaml.safe_load((DATA_ROOT / "config" / "gold_traders.yaml").read_text(encoding="utf-8"))
+        traders = cfg.get("traders") if isinstance(cfg, dict) else []
+        bars = load_bars_5m(DB_PATH)
+    except Exception:
+        return pd.DataFrame()
+    rows = []
+    for t in traders:
+        if not t.get("enabled", True):
+            continue
+        r = backtest(t, bars, capital=100000.0, cost_per_side=0.005, periods_per_year=PERIODS_PER_YEAR_5M)
+        if "error" in r:
+            continue
+        rows.append({
+            "trader": t.get("name"),
+            "return": r.get("total_return"),
+            "maxDD": r.get("max_drawdown"),
+            "sharpe": r.get("sharpe"),
+            "trades": r.get("trades"),
+            "commission": r.get("total_commission"),
+        })
+    return pd.DataFrame(rows)
+
+
 def page_gold() -> None:
     _page_header("黄金中枢", "行情 / 动态 / 筹码 / 资讯 · 只读 · PAXG 为 24/7 代币化黄金代理（非银行牌价/非境内黄金）")
+    env_label = "预发" if os.environ.get("WT_ENV") == "stage" else "生产"
     snap = _gold_snapshot()
     d = snap.get("daily", {})
     gld = d.get("GLD", {})
@@ -2458,6 +2500,34 @@ def page_gold() -> None:
     def color(v):
         return _num_color(v if v is not None else 0.0)
 
+    now = datetime.now(timezone.utc)
+
+    def age_note(label: str, ts: str | None):
+        if not ts:
+            return f"{label} 无", "err"
+        try:
+            if len(ts) == 10:
+                dt = datetime.strptime(ts, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                days = (now - dt).days
+                tone = "ok" if days <= 3 else ("warn" if days <= 7 else "err")
+                return f"{label} {ts}（{days} 天前）", tone
+            dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            mins = int((now - dt).total_seconds() / 60)
+            tone = "ok" if mins <= 20 else ("warn" if mins <= 120 else "err")
+            return f"{label} {ts}（{mins} 分钟前）", tone
+        except Exception:
+            return f"{label} {ts}", "mut"
+
+    paxg_note, paxg_tone = age_note("PAXG 5m", snap.get("paxg", {}).get("ts"))
+    gld_note, gld_tone = age_note("GLD", snap.get("daily", {}).get("GLD", {}).get("date"))
+    cot_note, cot_tone = age_note("COT", snap.get("cot", {}).get("report_date"))
+    etf_note, etf_tone = age_note("ETF", snap.get("etf", {}).get("trade_date"))
+    _note(
+        f"{_pill(env_label, 'ok' if env_label == '生产' else 'mut')} "
+        f"{_pill(paxg_note, paxg_tone)} {_pill(gld_note, gld_tone)} "
+        f"{_pill(cot_note, cot_tone)} {_pill(etf_note, etf_tone)}"
+    )
+
     _card_row([
         {"label": "PAXG 10m", "value": _gnum(paxg.get("close")), "delta": _fmt_pct(paxg.get("ret_24h")), "delta_color": color(paxg.get("ret_24h")), "sub": f"{paxg.get('ts') or '—'} UTC", "accent": "#e6b450"},
         {"label": "GLD 日线", "value": _gnum(gld.get("close")), "delta": _fmt_pct(gld.get("ret1")), "delta_color": color(gld.get("ret1")), "sub": f"{gld.get('date') or '—'} · 20d {_fmt_pct(gld.get('ret20'))}", "accent": "#38bdf8"},
@@ -2465,31 +2535,7 @@ def page_gold() -> None:
         {"label": "美元指数", "value": _gnum(dxy.get("close")), "delta": _fmt_pct(dxy.get("ret20")), "delta_color": color(dxy.get("ret20")), "sub": "DX-Y.NYB · 20日", "accent": "#a78bfa"},
     ], cols=4)
 
-    _sec("行情")
-    rows = []
-    for sym, r in d.items():
-        if not r.get("available"):
-            rows.append({"标的": sym, "收盘": "—", "1日": "—", "5日": "—", "20日": "—", "MA20": "—", "MA50": "—", "MA200": "—", "20d波动": "—"})
-            continue
-        rows.append({
-            "标的": sym,
-            "收盘": _gnum(r.get("close")),
-            "1日": r.get("ret1"),
-            "5日": r.get("ret5"),
-            "20日": r.get("ret20"),
-            "MA20": _gdirection(r.get("above20")),
-            "MA50": _gdirection(r.get("above50")),
-            "MA200": _gdirection(r.get("above200")),
-            "20d波动": r.get("vol20"),
-        })
-    view = pd.DataFrame(rows)
-    styled = _style_base(view.style.hide(axis="index")).format({
-        "1日": "{:+.2%}", "5日": "{:+.2%}", "20日": "{:+.2%}", "20d波动": "{:+.1f}%",
-    }, na_rep="—")
-    styled = styled.map(_num_style, subset=["1日", "5日", "20日"])
-    _show(styled, width="stretch")
-
-    _sec("PAXG / GLD K 线")
+    _sec("K 线")
     c1, c2, c3, _ = st.columns([1, 1, 1, 1])
     with c1:
         view = st.selectbox("视图", ["分时", "日线"], key="gold_kline_view")
@@ -2531,6 +2577,30 @@ def page_gold() -> None:
         else:
             st.caption("暂无 PAXG K 线。")
 
+    _sec("行情")
+    rows = []
+    for sym, r in d.items():
+        if not r.get("available"):
+            rows.append({"标的": sym, "收盘": "—", "1日": "—", "5日": "—", "20日": "—", "MA20": "—", "MA50": "—", "MA200": "—", "20d波动": "—"})
+            continue
+        rows.append({
+            "标的": sym,
+            "收盘": _gnum(r.get("close")),
+            "1日": r.get("ret1"),
+            "5日": r.get("ret5"),
+            "20日": r.get("ret20"),
+            "MA20": _gdirection(r.get("above20")),
+            "MA50": _gdirection(r.get("above50")),
+            "MA200": _gdirection(r.get("above200")),
+            "20d波动": r.get("vol20"),
+        })
+    view = pd.DataFrame(rows)
+    styled = _style_base(view.style.hide(axis="index")).format({
+        "1日": "{:+.2%}", "5日": "{:+.2%}", "20日": "{:+.2%}", "20d波动": "{:+.1f}%",
+    }, na_rep="—")
+    styled = styled.map(_num_style, subset=["1日", "5日", "20日"])
+    _show(styled, width="stretch")
+
     _sec("动态")
     ma20, ma50, ma200 = der.get("gld_ma_align", (None, None, None))
     _card_row([
@@ -2558,27 +2628,46 @@ def page_gold() -> None:
             "trader": "trader",
             "equity": "净值",
             "return": "收益",
+            "maxDD": "回撤",
             "trades": "成交",
             "commission": "手续费",
             "cost_ratio": "成本比",
             "qty": "持仓",
             "pending": "待成交",
         })
-        view = view[["trader", "净值", "收益", "成交", "手续费", "成本比", "持仓", "待成交"]]
+        view["待成交"] = view["待成交"].map({True: "买", False: "卖", None: "—"})
+        view = view[["trader", "净值", "收益", "回撤", "成交", "手续费", "成本比", "持仓", "待成交"]]
         styled = _style_base(view.style.hide(axis="index")).format({
-            "净值": "{:,.2f}", "收益": "{:+.2%}", "手续费": "{:,.2f}", "成本比": "{:.2%}", "持仓": "{:,.4f}",
+            "净值": "{:,.2f}", "收益": "{:+.2%}", "回撤": "{:+.2%}", "手续费": "{:,.2f}", "成本比": "{:.2%}", "持仓": "{:,.4f}",
         }, na_rep="—")
-        styled = styled.map(_num_style, subset=["收益"])
+        styled = styled.map(_num_style, subset=["收益", "回撤"])
         _show(styled, width="stretch")
         if not series.empty:
             chart = alt.Chart(series).mark_line(size=1.2).encode(
                 x="ts:T",
-                y="equity:Q",
+                y=alt.Y("equity:Q", scale=alt.Scale(zero=False)),
                 color="trader:N",
                 tooltip=["trader:N", "ts:T", "equity:Q"],
-            ).properties(height=280, title="净值曲线")
+            ).properties(height=280, title="净值曲线（自动缩放）")
             st.altair_chart(_alt_dark(chart), width="stretch")
-        st.caption("成本比 = 累计手续费 / 初始本金；待成交是下一根完成 bar 要执行的目标（true=买 / false=卖 / —=无）。")
+        st.caption("成本比 = 累计手续费 / 初始本金；待成交 = 下一根完成 bar 要执行的目标（买/卖/—）。回撤按 paper 净值快照算。")
+
+    _sec("回测 · 365 天 5m（严格成本 0.5%/side）")
+    bt = _gold_backtest_table()
+    if bt.empty:
+        st.caption("暂无回测结果。")
+    else:
+        bview = bt.rename(columns={
+            "trader": "trader", "return": "收益", "maxDD": "回撤", "sharpe": "Sharpe",
+            "trades": "成交", "commission": "手续费",
+        })
+        bview = bview[["trader", "收益", "回撤", "Sharpe", "成交", "手续费"]]
+        bstyled = _style_base(bview.style.hide(axis="index")).format({
+            "收益": "{:+.2%}", "回撤": "{:+.2%}", "Sharpe": "{:+.2f}", "手续费": "{:,.2f}",
+        }, na_rep="—")
+        bstyled = bstyled.map(_num_style, subset=["收益", "回撤"])
+        _show(bstyled, width="stretch")
+        st.caption("回测为近 365 天 PAXG 5m，下一根 bar 开盘成交；只作参数参考，不是 live paper。")
 
     _sec("资讯")
     events = _gold_events()
