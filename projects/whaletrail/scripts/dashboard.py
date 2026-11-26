@@ -2417,7 +2417,7 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _gold_daily_bars(limit: int) -> dict:
+def _gold_daily_bars(start: str, end: str) -> dict:
     try:
         from whaletrail.data.cache import ParquetCache
         df = ParquetCache(DATA_CACHE_DIR).get("GLD")
@@ -2425,8 +2425,7 @@ def _gold_daily_bars(limit: int) -> dict:
         return {}
     if df is None or df.empty:
         return {}
-    if limit:
-        df = df.tail(int(limit))
+    df = df[(df.index >= pd.Timestamp(start)) & (df.index <= pd.Timestamp(end))]
     return {
         "trade_date": [str(pd.Timestamp(i).date()) for i in df.index],
         "open": df["open"].tolist(),
@@ -2484,9 +2483,85 @@ def _gold_backtest_table() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+_GOLD_TRADER_COLORS = [
+    "#e6b450", "#38bdf8", "#4ade80", "#f87171", "#a78bfa",
+    "#fbbf24", "#fb7185", "#34d399", "#60a5fa", "#f472b6",
+]
+
+
+def _gold_equity_chart(series: pd.DataFrame) -> None:
+    """Arena-style interactive equity chart: legend click highlight + hover."""
+    if series.empty:
+        return
+    df = series.copy()
+    df["ts"] = pd.to_datetime(df["ts"])
+    df["收益"] = (pd.to_numeric(df["equity"], errors="coerce") / 100000.0 - 1.0) * 100.0
+    df = df.rename(columns={"trader": "trader"})
+    domain = sorted(df["trader"].unique())
+    colors = _GOLD_TRADER_COLORS[: len(domain)]
+    x = alt.X(
+        "ts:T", title=None,
+        axis=alt.Axis(format="%m-%d %H:%M", labelColor="#8b98a9", grid=False, tickColor="#1e2a3a"),
+    )
+    y = alt.Y(
+        "收益:Q", title=None, scale=alt.Scale(zero=False),
+        axis=alt.Axis(format="+.1f", labelColor="#8b98a9", gridColor="#182231"),
+    )
+    tip = [
+        "trader",
+        alt.Tooltip("ts:T", title="时间", format="%m-%d %H:%M"),
+        alt.Tooltip("收益:Q", title="收益 %", format="+.2f"),
+        alt.Tooltip("equity:Q", title="净值", format=",.0f"),
+    ]
+    legend_sel = alt.selection_point(
+        name="ls", fields=["trader"], bind="legend", on="click", toggle=True, empty=True,
+    )
+    legend = alt.Legend(
+        title=None, orient="bottom", direction="horizontal", columns=0, columnPadding=10,
+        labelColor="#e6edf3", labelFontSize=11, labelLimit=110,
+        symbolType="circle", symbolSize=80, symbolStrokeWidth=0, symbolOpacity=1,
+    )
+    color = alt.Color("trader:N", scale=alt.Scale(domain=domain, range=colors), legend=legend)
+    on = "length(data('ls_store'))"
+    hit = "vlSelectionTest('ls_store', datum)"
+    lines = (
+        alt.Chart(df)
+        .mark_line()
+        .encode(
+            x=x, y=y, color=color,
+            opacity=alt.Opacity(value={"expr": f"{on} ? ({hit} ? 1 : 0.14) : 1"}),
+            strokeWidth=alt.StrokeWidth(value={"expr": f"{on} && {hit} ? 2.4 : 1.2"}),
+        )
+        .add_params(legend_sel)
+    )
+    nearest = alt.selection_point(
+        name="near", fields=["ts", "trader"], nearest=True,
+        on="pointermove", clear="pointerout", empty=False,
+    )
+    points = (
+        alt.Chart(df)
+        .mark_point(size=70, filled=True)
+        .encode(
+            x=x, y=y,
+            color=alt.Color("trader:N", scale=alt.Scale(domain=domain, range=colors), legend=None),
+            opacity=alt.condition(nearest, alt.value(1), alt.value(0)),
+            tooltip=tip,
+        )
+        .add_params(nearest)
+    )
+    rule = (
+        alt.Chart(df)
+        .mark_rule(color="#334155", size=1)
+        .encode(x=alt.X("ts:T"), opacity=alt.value(0.7))
+        .transform_filter(nearest)
+    )
+    zero = alt.Chart(pd.DataFrame({"收益": [0]})).mark_rule(color="#334155", strokeDash=[3, 3]).encode(y="收益:Q")
+    st.altair_chart(_alt_dark((zero + lines + points + rule).properties(height=360)), width="stretch")
+    st.caption("点图例高亮单线，再点取消；鼠标沿线移动看每个时间点的收益与净值。")
+
+
 def page_gold() -> None:
     _page_header("黄金中枢", "行情 / 动态 / 筹码 / 资讯 · 只读 · PAXG 为 24/7 代币化黄金代理（非银行牌价/非境内黄金）")
-    env_label = "预发" if os.environ.get("WT_ENV") == "stage" else "生产"
     snap = _gold_snapshot()
     d = snap.get("daily", {})
     gld = d.get("GLD", {})
@@ -2523,7 +2598,6 @@ def page_gold() -> None:
     cot_note, cot_tone = age_note("COT", snap.get("cot", {}).get("report_date"))
     etf_note, etf_tone = age_note("ETF", snap.get("etf", {}).get("trade_date"))
     _note(
-        f"{_pill(env_label, 'ok' if env_label == '生产' else 'mut')} "
         f"{_pill(paxg_note, paxg_tone)} {_pill(gld_note, gld_tone)} "
         f"{_pill(cot_note, cot_tone)} {_pill(etf_note, etf_tone)}"
     )
@@ -2544,22 +2618,25 @@ def page_gold() -> None:
     with c3:
         win = st.selectbox("时间窗", ["24h", "48h", "7d", "14d"], key="gold_kline_win", disabled=(view == "日线"))
     if view == "日线":
-        dwin = st.selectbox("日线窗", ["120日", "250日", "500日", "全部"], key="gold_kline_dwin")
-        dl = {"120日": 120, "250日": 250, "500日": 500, "全部": 0}[dwin]
-        bars = _gold_daily_bars(dl)
+        dc1, dc2, _, _ = st.columns([1, 1, 1, 1])
+        with dc1:
+            dstart = st.date_input("开始", value=date.today() - timedelta(days=90), key="gold_kline_dstart")
+        with dc2:
+            dend = st.date_input("结束", value=date.today(), key="gold_kline_dend")
+        bars = _gold_daily_bars(str(dstart), str(dend))
         n = len(bars.get("close") or [])
         if bars and n >= 2:
             df = _ohlc_from_bars(bars, n)
             _render_kline_panel(
                 df,
-                f"GLD 日线 · 最近 {dwin}（自动缩放 y 轴）",
+                f"GLD 日线 · {dstart} → {dend}（自动缩放 y 轴）",
                 bars=bars,
                 slice_n=n,
                 zero_baseline=False,
             )
             st.caption("日线源 = `data_cache/GLD.parquet`；分时源 = Binance PAXG。")
         else:
-            st.caption("暂无 GLD 日线缓存。")
+            st.caption("该区间暂无 GLD 日线缓存。")
     else:
         hours = {"24h": 24, "48h": 48, "7d": 168, "14d": 336}[win]
         limit = hours * (6 if gran == "10m" else 12)
@@ -2643,13 +2720,7 @@ def page_gold() -> None:
         styled = styled.map(_num_style, subset=["收益", "回撤"])
         _show(styled, width="stretch")
         if not series.empty:
-            chart = alt.Chart(series).mark_line(size=1.2).encode(
-                x="ts:T",
-                y=alt.Y("equity:Q", scale=alt.Scale(zero=False)),
-                color="trader:N",
-                tooltip=["trader:N", "ts:T", "equity:Q"],
-            ).properties(height=280, title="净值曲线（自动缩放）")
-            st.altair_chart(_alt_dark(chart), width="stretch")
+            _gold_equity_chart(series)
         st.caption("成本比 = 累计手续费 / 初始本金；待成交 = 下一根完成 bar 要执行的目标（买/卖/—）。回撤按 paper 净值快照算。")
 
     _sec("回测 · 365 天 5m（严格成本 0.5%/side）")
