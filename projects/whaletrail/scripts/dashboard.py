@@ -2416,23 +2416,37 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(rows), series_df
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=300, show_spinner=False)
 def _gold_daily_bars(start: str, end: str) -> dict:
+    """PAXG daily OHLC, aggregated from the 5m feed (24/7 USD gold proxy)."""
+    import sqlite3
     try:
-        from whaletrail.data.cache import ParquetCache
-        df = ParquetCache(DATA_CACHE_DIR).get("GC=F")
+        conn = sqlite3.connect(DB_PATH)
+        rows = conn.execute(
+            "SELECT trade_date, open, high, low, close, volume FROM gold_5m_kline "
+            "WHERE trade_date BETWEEN ? AND ? ORDER BY ts",
+            (start, end),
+        ).fetchall()
+        conn.close()
     except Exception:
         return {}
-    if df is None or df.empty:
+    if not rows:
         return {}
-    df = df[(df.index >= pd.Timestamp(start)) & (df.index <= pd.Timestamp(end))]
+    df = pd.DataFrame(rows, columns=["trade_date", "open", "high", "low", "close", "volume"])
+    g = df.groupby("trade_date", as_index=False).agg(
+        open=("open", "first"),
+        high=("high", "max"),
+        low=("low", "min"),
+        close=("close", "last"),
+        volume=("volume", "sum"),
+    )
     return {
-        "trade_date": [str(pd.Timestamp(i).date()) for i in df.index],
-        "open": df["open"].tolist(),
-        "high": df["high"].tolist(),
-        "low": df["low"].tolist(),
-        "close": df["close"].tolist(),
-        "volume": df["volume"].tolist() if "volume" in df.columns else [],
+        "trade_date": g["trade_date"].tolist(),
+        "open": g["open"].tolist(),
+        "high": g["high"].tolist(),
+        "low": g["low"].tolist(),
+        "close": g["close"].tolist(),
+        "volume": g["volume"].tolist(),
     }
 
 
@@ -2629,12 +2643,12 @@ def page_gold() -> None:
             df = _ohlc_from_bars(bars, n)
             _render_kline_panel(
                 df,
-                f"GC=F 黄金期货 · {dstart} → {dend}（USD，自动缩放 y 轴）",
+                f"PAXG 现货代理 · {dstart} → {dend}（USD，自动缩放 y 轴）",
                 bars=bars,
                 slice_n=n,
                 zero_baseline=False,
             )
-            st.caption("日线源 = `data_cache/GC=F.parquet`（COMEX 黄金期货，美元）；分时源 = Binance PAXG。")
+            st.caption("日线由 PAXG 5m 聚合（24/7 代币化黄金，美元现货代理）；分时源同 PAXG。")
         else:
             st.caption("该区间暂无 GLD 日线缓存。")
     else:
