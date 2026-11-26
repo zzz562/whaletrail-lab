@@ -737,7 +737,7 @@ def _market_frame() -> tuple[dict[str, str], dict[str, dict[str, float]]]:
 _PAIR_SCALE = alt.Scale(range=["#e6b450", "#38bdf8"])
 _CHART_W = 980
 # MA colours read on the dark theme and stay clear of the red/green candles.
-_MA_COLORS = ("#e6b450", "#38bdf8", "#a78bfa", "#f472b6")
+_MA_COLORS = ("#e6b450", "#38bdf8", "#a78bfa", "#f472b6", "#fbbf24")
 _MA_PERIODS = (7, 30, 55, 120)
 
 
@@ -2345,7 +2345,7 @@ def _gold_news() -> list[dict]:
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _gold_bars(granularity: str, limit: int) -> dict:
+def _gold_bars(granularity: str, limit: int, lookback: int = 120) -> dict:
     import sqlite3
     table = "gold_10m_kline" if granularity == "10m" else "gold_5m_kline"
     try:
@@ -2353,7 +2353,7 @@ def _gold_bars(granularity: str, limit: int) -> dict:
         rows = conn.execute(
             f"SELECT ts, open, high, low, close, volume FROM {table} "
             "ORDER BY ts DESC LIMIT ?",
-            (int(limit),),
+            (int(limit) + int(lookback),),
         ).fetchall()
         conn.close()
     except Exception:
@@ -2423,12 +2423,13 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
 def _gold_daily_bars(start: str, end: str) -> dict:
     """PAXG daily OHLC, aggregated from the 5m feed (24/7 USD gold proxy)."""
     import sqlite3
+    start_ext = (pd.Timestamp(start) - pd.Timedelta(days=250)).strftime("%Y-%m-%d")
     try:
         conn = sqlite3.connect(DB_PATH)
         rows = conn.execute(
             "SELECT trade_date, open, high, low, close, volume FROM gold_5m_kline "
             "WHERE trade_date BETWEEN ? AND ? ORDER BY ts",
-            (start, end),
+            (start_ext, end),
         ).fetchall()
         conn.close()
     except Exception:
@@ -2641,7 +2642,8 @@ def page_gold() -> None:
         with dc2:
             dend = st.date_input("结束", value=date.today(), key="gold_kline_dend")
         bars = _gold_daily_bars(str(dstart), str(dend))
-        n = len(bars.get("close") or [])
+        all_dates = bars.get("trade_date") or []
+        n = sum(1 for d in all_dates if d >= str(dstart))
         if bars and n >= 2:
             df = _ohlc_from_bars(bars, n)
             _render_kline_panel(
@@ -2650,9 +2652,9 @@ def page_gold() -> None:
                 bars=bars,
                 slice_n=n,
                 zero_baseline=False,
-                ma_periods=(5, 20, 60),
+                ma_periods=(5, 10, 20, 60, 120),
             )
-            st.caption("日线由 PAXG 5m 聚合（24/7 代币化黄金，美元现货代理）；分时源同 PAXG。")
+            st.caption("日线由 PAXG 5m 聚合（24/7 代币化黄金，美元现货代理），MA 往前回补 250 天计算。")
         else:
             st.caption("该区间暂无 GLD 日线缓存。")
     else:
@@ -2667,9 +2669,9 @@ def page_gold() -> None:
                 bars=bars,
                 slice_n=limit,
                 zero_baseline=False,
-                ma_periods=(5, 20, 60),
+                ma_periods=(5, 10, 20, 60, 120),
             )
-            st.caption("MA5/20/60；金叉/死叉看 MA5 × MA20。Altair 图表支持悬停看 OHLC 与量。")
+            st.caption("MA5/10/20/60/120（完整回补，不因短窗缺线）；金叉/死叉看 MA5 × MA20。")
         else:
             st.caption("暂无 PAXG K 线。")
 
