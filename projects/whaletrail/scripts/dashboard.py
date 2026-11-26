@@ -741,13 +741,14 @@ _MA_COLORS = ("#e6b450", "#38bdf8", "#a78bfa", "#f472b6")
 _MA_PERIODS = (7, 30, 55, 120)
 
 
-def _ma_frame(dates: list, close: list, slice_n: int) -> pd.DataFrame:
-    """MA7/30/55/120 for the last *slice_n* bars, in long form.
+def _ma_frame(dates: list, close: list, slice_n: int, periods=None) -> pd.DataFrame:
+    """Moving averages for the last *slice_n* bars, in long form.
 
     Averages are taken on the full series and sliced afterwards, so the first
-    drawn bar already has a real MA120 instead of a mean of whatever few bars
-    fell inside the window.
+    drawn bar already has a real long MA instead of a mean of whatever few
+    bars fell inside the window.
     """
+    periods = periods or _MA_PERIODS
     n = int(slice_n)
     if not dates or not close or len(dates) < 2:
         return pd.DataFrame()
@@ -756,7 +757,7 @@ def _ma_frame(dates: list, close: list, slice_n: int) -> pd.DataFrame:
         return pd.DataFrame()
     d = pd.to_datetime(pd.Series(dates))
     rows = []
-    for period in _MA_PERIODS:
+    for period in periods:
         if c.size < period:
             continue
         ma = c.rolling(period).mean()
@@ -807,8 +808,9 @@ def _render_kline_panel(
     bars: dict | None = None,
     slice_n: int | None = None,
     zero_baseline: bool = True,
+    ma_periods: tuple[int, ...] | list[int] | None = None,
 ) -> None:
-    """Daily K + volume + MA7/30/55/120. Own price axis. Optional yellow band."""
+    """K + volume + moving averages. Own price axis. Optional yellow band."""
     if df.empty:
         st.info("这段没有日 K。")
         return
@@ -833,12 +835,13 @@ def _render_kline_panel(
     )
     layers = rules + candles
     ma_long = (
-        _ma_frame(bars.get("trade_date") or [], bars.get("close") or [], slice_n)
+        _ma_frame(bars.get("trade_date") or [], bars.get("close") or [], slice_n, ma_periods)
         if bars is not None and slice_n
         else pd.DataFrame()
     )
     if not ma_long.empty:
-        ma_order = [f"ma{p}" for p in _MA_PERIODS if f"ma{p}" in set(ma_long["ma"])]
+        use_periods = list(ma_periods) if ma_periods else list(_MA_PERIODS)
+        ma_order = [f"ma{p}" for p in use_periods if f"ma{p}" in set(ma_long["ma"])]
         layers = layers + alt.Chart(ma_long).mark_line(strokeWidth=1.4).encode(
             x="trade_date:T",
             y=alt.Y("value:Q", scale=price_scale),
@@ -2647,6 +2650,7 @@ def page_gold() -> None:
                 bars=bars,
                 slice_n=n,
                 zero_baseline=False,
+                ma_periods=(5, 20, 60),
             )
             st.caption("日线由 PAXG 5m 聚合（24/7 代币化黄金，美元现货代理）；分时源同 PAXG。")
         else:
@@ -2663,8 +2667,9 @@ def page_gold() -> None:
                 bars=bars,
                 slice_n=limit,
                 zero_baseline=False,
+                ma_periods=(5, 20, 60),
             )
-            st.caption("Altair 图表支持悬停看 OHLC 与量；拖拽缩放/平移由 Streamlit 图表工具栏提供，视浏览器可用性而定。")
+            st.caption("MA5/20/60；金叉/死叉看 MA5 × MA20。Altair 图表支持悬停看 OHLC 与量。")
         else:
             st.caption("暂无 PAXG K 线。")
 
@@ -2769,12 +2774,154 @@ def page_gold() -> None:
         st.caption("暂无关键资讯。")
 
 
+
+
+def _parse_kit_code(raw: str) -> Optional[str]:
+    """Accept sh.600577 / 600577 / 600577.SH and normalize to baostock code."""
+    raw = (raw or "").strip().lower()
+    if not raw:
+        return None
+    if raw.startswith(("sh.", "sz.", "bj.")) and len(raw) >= 6:
+        return raw
+    if raw.endswith(".sh"):
+        return "sh." + raw[:-3]
+    if raw.endswith(".sz"):
+        return "sz." + raw[:-3]
+    if raw.endswith(".bj"):
+        return "bj." + raw[:-3]
+    if raw.isdigit() and len(raw) == 6:
+        if raw[0] == "6":
+            return "sh." + raw
+        if raw[0] in ("0", "3"):
+            return "sz." + raw
+        if raw[0] in ("8", "4"):
+            return "bj." + raw
+    return None
+
+
+def page_kit() -> None:
+    _page_header("KiT 预测", "K-line Diffusion Transformer 路径预测 · 日 K 级别 · 研究用途，不构成投资建议")
+
+    c1, c2, c3, _ = st.columns([2, 1, 1, 1])
+    with c1:
+        raw_code = st.text_input(
+            "股票代码",
+            value="sh.600577",
+            key="kit_code_input",
+            placeholder="sh.600577 / 600577 / 600577.SH",
+            help="whaletrail 日线库代码（sh./sz./bj. 前缀）。",
+        )
+    with c2:
+        anchor = st.text_input(
+            "锚点日期",
+            value="",
+            key="kit_anchor",
+            placeholder="YYYY-MM-DD 留空=最新",
+            help="预测窗口的最后一根历史 K 线；留空表示用最新交易日，预测未来 20 根。",
+        )
+    with c3:
+        run = st.button("开始预测", key="kit_run", type="primary")
+
+    if not run:
+        st.caption("输入代码后点「开始预测」。日 K 级别：用 250 根历史预测未来 20 个交易日（约 1 个月），生成 16 条路径。单次约 30–60 秒。")
+        return
+
+    code = _parse_kit_code(raw_code)
+    if code is None:
+        st.error("代码格式不对，请用 sh.600577 / 600577 / 600577.SH 这类写法。")
+        return
+
+    venv_py = "/Users/zeph/kit/venv/bin/python"
+    script = CODE_ROOT / "scripts" / "kit_predict_one.py"
+    cmd = [venv_py, str(script), "--code", code, "--scale", "1d"]
+    if anchor.strip():
+        cmd += ["--anchor", anchor.strip()]
+
+    with st.spinner("KiT 预测中，约 30–60 秒，请稍候…"):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            st.error("预测超时（300 秒）。请稍后重试。")
+            return
+    if proc.returncode != 0:
+        st.error(f"预测失败（exit {proc.returncode}）：{proc.stderr.strip()[-800:]}")
+        return
+
+    try:
+        summary = json.loads(proc.stdout.strip().splitlines()[-1])
+    except Exception:
+        st.error("无法解析预测输出。")
+        st.code(proc.stdout[-1000:])
+        return
+    if not summary.get("ok"):
+        st.error(f"预测未成功：{summary}")
+        return
+
+    result_path = Path(summary["result_path"])
+    if not result_path.is_file():
+        st.error(f"结果文件不存在：{result_path}")
+        return
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+
+    tr = result["term_return"]
+    _card_row([
+        {"label": "锚点", "value": result["anchor"][:10], "sub": f"收盘 {result['prev_close']:.2f}", "accent": "#e6b450"},
+        {"label": "预测中位收益", "value": f"{tr['q50']:+.2%}", "delta": f"均值 {tr['mean']:+.2%}", "delta_color": _num_color(tr["q50"]), "sub": "未来 20 个交易日", "accent": "#38bdf8"},
+        {"label": "5% 分位", "value": f"{tr['q05']:+.2%}", "sub": "悲观区间", "accent": "#f87171"},
+        {"label": "95% 分位", "value": f"{tr['q95']:+.2%}", "sub": "乐观区间", "accent": "#4ade80"},
+    ], cols=4)
+
+    bars = result["ctx"]
+    n_ctx = len(bars.get("trade_date") or [])
+    _sec("历史日 K")
+    hist_df = _ohlc_from_bars(bars, n_ctx)
+    _render_kline_panel(
+        hist_df,
+        f"{result['code']} 历史日 K（最近 {n_ctx} 根）",
+        bars=bars,
+        slice_n=n_ctx,
+    )
+
+    _sec("未来 20 个交易日预测路径")
+    fut_dates = pd.to_datetime(result["future_timestamps"])
+    cq = result["close_quantiles"]
+    pred_df = pd.DataFrame({
+        "trade_date": fut_dates,
+        "q05": cq["q05"],
+        "q25": cq["q25"],
+        "q50": cq["q50"],
+        "q75": cq["q75"],
+        "q95": cq["q95"],
+    })
+    area = alt.Chart(pred_df).mark_area(opacity=0.18, color="#1f77b4").encode(
+        x=alt.X("trade_date:T", title=None),
+        y=alt.Y("q05:Q", title="预测收盘价"),
+        y2="q95:Q",
+        tooltip=["trade_date:T", alt.Tooltip("q05:Q", format=".2f"), alt.Tooltip("q50:Q", format=".2f"), alt.Tooltip("q95:Q", format=".2f")],
+    )
+    line = alt.Chart(pred_df).mark_line(strokeWidth=2, color="#1f77b4").encode(
+        x="trade_date:T",
+        y=alt.Y("q50:Q", title=None),
+    )
+    anchor_line = alt.Chart(pd.DataFrame({"y": [result["prev_close"]]})).mark_rule(
+        strokeDash=[4, 4], color="#e6b450"
+    ).encode(y=alt.Y("y:Q"))
+    chart = (area + line + anchor_line).properties(
+        height=220,
+        width=_CHART_W,
+        title=f"{result['code']} 预测收盘价 · 蓝带 q05–q95 · 中线 q50 · 黄虚线=锚点收盘",
+    )
+    st.altair_chart(_alt_dark(chart), width="stretch")
+    st.caption(f"16 条路径 · 用时 {result['seconds']} 秒 · 蓝带是未来收盘价分布的 5%–95% 区间，仅研究参考。")
+
+
 PAGE_DEFS: list[tuple[str, str, Any]] = [
     ("similar", "相似选股", page_similar),
     ("gold", "黄金中枢", page_gold),
     ("boards", "板块指数", page_boards),
     ("arena", "炒股擂台", page_arena),
     ("minute", "盘中", page_minute),
+    ("kit", "KiT 预测", page_kit),
 ]
 PAGE_FN = {k: fn for k, _, fn in PAGE_DEFS}
 
