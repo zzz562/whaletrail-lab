@@ -862,7 +862,7 @@ def _render_kline_panel(
     if "volume" in plot.columns and plot["volume"].notna().any():
         vol = alt.Chart(plot).mark_bar(size=5).encode(
             x=alt.X("trade_date:T", title=None),
-            y=alt.Y("volume:Q", title="量"),
+            y=alt.Y("volume:Q", title="量", axis=alt.Axis(format="~s")),
             color=alt.condition("datum.up", alt.value("#f87171"), alt.value("#4ade80")),
             tooltip=tips,
         ).properties(height=64, width=width)
@@ -1798,7 +1798,7 @@ def _minute_chart(bars: pd.DataFrame) -> alt.Chart:
         .mark_bar(size=3, color="#1e3a5f")
         .encode(
             x=alt.X("时间:N", title=None, axis=alt.Axis(values=ticks, labelAngle=-45)),
-            y=alt.Y("volume:Q", title="量"),
+            y=alt.Y("volume:Q", title="量", axis=alt.Axis(format="~s")),
             tooltip=[
                 alt.Tooltip("完整时间:N", title="时间"),
                 alt.Tooltip("volume:Q", title="量", format=",.0f"),
@@ -2778,64 +2778,111 @@ def page_gold() -> None:
 
 
 
-def _parse_kit_code(raw: str) -> Optional[str]:
-    """Accept sh.600577 / 600577 / 600577.SH and normalize to baostock code."""
-    raw = (raw or "").strip().lower()
-    if not raw:
-        return None
-    if raw.startswith(("sh.", "sz.", "bj.")) and len(raw) >= 6:
-        return raw
-    if raw.endswith(".sh"):
-        return "sh." + raw[:-3]
-    if raw.endswith(".sz"):
-        return "sz." + raw[:-3]
-    if raw.endswith(".bj"):
-        return "bj." + raw[:-3]
-    if raw.isdigit() and len(raw) == 6:
-        if raw[0] == "6":
-            return "sh." + raw
-        if raw[0] in ("0", "3"):
-            return "sz." + raw
-        if raw[0] in ("8", "4"):
-            return "bj." + raw
-    return None
+@st.cache_data(ttl=3600, show_spinner=False)
+def _kit_universe() -> dict[str, str]:
+    """code -> name for the whole A-share universe."""
+    try:
+        repo = Repository(DB_PATH)
+        names = repo.universe_names()
+        repo.close()
+        return names or {}
+    except Exception:
+        return {}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _kit_recent_bars(code: str, n: int = 120) -> dict:
+    """Recent daily bars for one code, ascending."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        df = pd.read_sql_query(
+            "SELECT trade_date, open, high, low, close, volume FROM daily_kline "
+            "WHERE code = ? AND (tradestatus IS NULL OR tradestatus = 1) "
+            "ORDER BY trade_date DESC LIMIT ?",
+            conn,
+            params=(code, int(n)),
+        )
+        conn.close()
+    except Exception:
+        return {}
+    df = df.sort_values("trade_date").reset_index(drop=True)
+    return {
+        "trade_date": df["trade_date"].tolist(),
+        "open": df["open"].tolist(),
+        "high": df["high"].tolist(),
+        "low": df["low"].tolist(),
+        "close": df["close"].tolist(),
+        "volume": df["volume"].tolist(),
+    }
 
 
 def page_kit() -> None:
     _page_header("KiT 预测", "K-line Diffusion Transformer 路径预测 · 日 K 级别 · 研究用途，不构成投资建议")
 
-    c1, c2, c3, _ = st.columns([2, 1, 1, 1])
-    with c1:
-        raw_code = st.text_input(
-            "股票代码",
-            value="sh.600577",
-            key="kit_code_input",
-            placeholder="sh.600577 / 600577 / 600577.SH",
-            help="whaletrail 日线库代码（sh./sz./bj. 前缀）。",
-        )
-    with c2:
-        anchor = st.text_input(
-            "锚点日期",
-            value="",
-            key="kit_anchor",
-            placeholder="YYYY-MM-DD 留空=最新",
-            help="预测窗口的最后一根历史 K 线；留空表示用最新交易日，预测未来 20 根。",
-        )
-    with c3:
-        run = st.button("开始预测", key="kit_run", type="primary")
-
-    if not run:
-        st.caption("输入代码后点「开始预测」。日 K 级别：用 250 根历史预测未来 20 个交易日（约 1 个月），生成 16 条路径。单次约 30–60 秒。")
+    names = _kit_universe()
+    all_codes = sorted(names)
+    if not all_codes:
+        st.info("暂无行情。")
         return
 
-    code = _parse_kit_code(raw_code)
-    if code is None:
-        st.error("代码格式不对，请用 sh.600577 / 600577 / 600577.SH 这类写法。")
+    def _label(code: str) -> str:
+        name = names.get(code) or ""
+        return f"{name} ({code})" if name else code
+
+    with st.container(border=True):
+        left, right = st.columns([1.3, 1], gap="large")
+        with left:
+            if st.session_state.get("kit_code_pick") not in all_codes:
+                st.session_state["kit_code_pick"] = "sh.600577" if "sh.600577" in all_codes else all_codes[0]
+            pick = st.selectbox(
+                "代码或名称",
+                all_codes,
+                format_func=_label,
+                key="kit_code_pick",
+                filter_mode="fuzzy",
+                placeholder="输入代码或名称",
+            )
+            anchor = st.text_input(
+                "锚点日期",
+                value="",
+                key="kit_anchor",
+                placeholder="YYYY-MM-DD 留空=最新",
+                help="预测窗口的最后一根历史 K 线；留空表示最新交易日，预测未来 20 根。",
+            )
+            p1, p2 = st.columns(2)
+            with p1:
+                paths_n = st.number_input("路径数 K", min_value=2, max_value=64, value=16, step=2, key="kit_paths")
+            with p2:
+                steps_n = st.number_input("采样步数", min_value=8, max_value=64, value=32, step=8, key="kit_steps")
+            run = st.button("开始预测", type="primary", key="kit_run", width="stretch")
+        with right:
+            st.markdown('<div class="opt-rule">预测参数<span>（一般不用改）</span></div>', unsafe_allow_html=True)
+            st.caption("日 K：用 250 根历史预测未来 20 个交易日（约 1 个月）。")
+            st.caption("路径数 K 越多越稳、越慢；采样步数越少越快、越糙。")
+            st.caption("锚点留空 = 预测最新交易日之后的未来；填历史日期可回看当时预测。")
+
+    recent = _kit_recent_bars(pick, 120)
+    if not recent.get("trade_date"):
+        st.caption("没有日线。")
+        return
+    n_ctx = len(recent["trade_date"])
+
+    _sec("近期日 K")
+    _render_kline_panel(
+        _ohlc_from_bars(recent, n_ctx),
+        _label(pick),
+        bars=recent,
+        slice_n=n_ctx,
+    )
+
+    if not run:
         return
 
     venv_py = "/Users/zeph/kit/venv/bin/python"
     script = CODE_ROOT / "scripts" / "kit_predict_one.py"
-    cmd = [venv_py, str(script), "--code", code, "--scale", "1d"]
+    cmd = [venv_py, str(script), "--code", pick, "--scale", "1d",
+           "--paths", str(int(paths_n)), "--steps", str(int(steps_n))]
     if anchor.strip():
         cmd += ["--anchor", anchor.strip()]
 
@@ -2848,7 +2895,6 @@ def page_kit() -> None:
     if proc.returncode != 0:
         st.error(f"预测失败（exit {proc.returncode}）：{proc.stderr.strip()[-800:]}")
         return
-
     try:
         summary = json.loads(proc.stdout.strip().splitlines()[-1])
     except Exception:
@@ -2858,7 +2904,6 @@ def page_kit() -> None:
     if not summary.get("ok"):
         st.error(f"预测未成功：{summary}")
         return
-
     result_path = Path(summary["result_path"])
     if not result_path.is_file():
         st.error(f"结果文件不存在：{result_path}")
@@ -2873,18 +2918,9 @@ def page_kit() -> None:
         {"label": "95% 分位", "value": f"{tr['q95']:+.2%}", "sub": "乐观区间", "accent": "#4ade80"},
     ], cols=4)
 
-    bars = result["ctx"]
-    n_ctx = len(bars.get("trade_date") or [])
-    _sec("历史日 K")
-    hist_df = _ohlc_from_bars(bars, n_ctx)
-    _render_kline_panel(
-        hist_df,
-        f"{result['code']} 历史日 K（最近 {n_ctx} 根）",
-        bars=bars,
-        slice_n=n_ctx,
-    )
-
-    _sec("未来 20 个交易日预测路径")
+    _sec("历史 + 未来预测")
+    hist_df = _ohlc_from_bars(recent, n_ctx)
+    hist_df["up"] = hist_df["close"] >= hist_df["open"]
     fut_dates = pd.to_datetime(result["future_timestamps"])
     cq = result["close_quantiles"]
     pred_df = pd.DataFrame({
@@ -2895,26 +2931,40 @@ def page_kit() -> None:
         "q75": cq["q75"],
         "q95": cq["q95"],
     })
-    area = alt.Chart(pred_df).mark_area(opacity=0.18, color="#1f77b4").encode(
+
+    rules = alt.Chart(hist_df).mark_rule().encode(
         x=alt.X("trade_date:T", title=None),
-        y=alt.Y("q05:Q", title="预测收盘价"),
+        y=alt.Y("low:Q", title="价格"),
+        y2="high:Q",
+        color=alt.condition("datum.up", alt.value("#f87171"), alt.value("#4ade80")),
+    )
+    candles = alt.Chart(hist_df).mark_bar(size=5).encode(
+        x=alt.X("trade_date:T", title=None),
+        y="open:Q",
+        y2="close:Q",
+        color=alt.condition("datum.up", alt.value("#f87171"), alt.value("#4ade80")),
+        tooltip=["trade_date:T", alt.Tooltip("open:Q", format=".2f"), alt.Tooltip("high:Q", format=".2f"), alt.Tooltip("low:Q", format=".2f"), alt.Tooltip("close:Q", format=".2f")],
+    )
+    band = alt.Chart(pred_df).mark_area(opacity=0.18, color="#1f77b4").encode(
+        x=alt.X("trade_date:T", title=None),
+        y=alt.Y("q05:Q", title=None),
         y2="q95:Q",
         tooltip=["trade_date:T", alt.Tooltip("q05:Q", format=".2f"), alt.Tooltip("q50:Q", format=".2f"), alt.Tooltip("q95:Q", format=".2f")],
     )
-    line = alt.Chart(pred_df).mark_line(strokeWidth=2, color="#1f77b4").encode(
-        x="trade_date:T",
+    med = alt.Chart(pred_df).mark_line(strokeWidth=2, color="#1f77b4").encode(
+        x=alt.X("trade_date:T", title=None),
         y=alt.Y("q50:Q", title=None),
     )
-    anchor_line = alt.Chart(pd.DataFrame({"y": [result["prev_close"]]})).mark_rule(
+    anchor_rule = alt.Chart(pd.DataFrame({"x": [pd.Timestamp(result["anchor"])]})).mark_rule(
         strokeDash=[4, 4], color="#e6b450"
-    ).encode(y=alt.Y("y:Q"))
-    chart = (area + line + anchor_line).properties(
-        height=220,
+    ).encode(x="x:T")
+    chart = alt.layer(rules, candles, band, med, anchor_rule).resolve_scale(y="shared").properties(
+        height=300,
         width=_CHART_W,
-        title=f"{result['code']} 预测收盘价 · 蓝带 q05–q95 · 中线 q50 · 黄虚线=锚点收盘",
-    )
+        title=f"{_label(pick)} · 灰历史 {n_ctx} 根 → 蓝预测 20 根（带=q05–q95，线=中位数，黄虚线=锚点）",
+    ).interactive()
     st.altair_chart(_alt_dark(chart), width="stretch")
-    st.caption(f"16 条路径 · 用时 {result['seconds']} 秒 · 蓝带是未来收盘价分布的 5%–95% 区间，仅研究参考。")
+    st.caption(f"{len(result['paths']['close'])} 条路径 · 用时 {result['seconds']} 秒 · 仅研究参考，不构成投资建议。")
 
 
 PAGE_DEFS: list[tuple[str, str, Any]] = [
