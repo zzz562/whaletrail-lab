@@ -40,6 +40,9 @@ def main() -> int:
     paxg = snap["paxg"]
     cot = snap["cot"]
     etf = snap["etf"]
+    der = snap["derived"]
+    dxy = d.get("DX-Y.NYB", {})
+    vix = d.get("^VIX", {})
 
     print("🥇 黄金中枢快照")
     print(f"PAXG 10m  {_f(paxg.get('close'))}  ({paxg.get('ts') or '—'} UTC)  24h {_pct(paxg.get('ret_24h'))}")
@@ -51,6 +54,10 @@ def main() -> int:
         + "  MA200 " + ("上" if gld.get("above200") else ("下" if gld.get("above200") is False else "—"))
     )
     print(f"波动率  20d {_f(gld.get('vol20'))}%  ATR {_f(gld.get('atr_pct'))}%")
+    print(f"美元指数 {_f(dxy.get('close'))}  20d {_pct(dxy.get('ret20'))}  ·  VIX {_f(vix.get('close'))}  1d {_pct(vix.get('ret1'))}")
+    print(
+        f"比价  GLD/GDX {_f(der.get('gld_gdx'))}  ·  GLD/SLV {_f(der.get('gld_slv'))}  ·  TIP/TLT {_f(der.get('tip_tlt'))}"
+    )
     print(f"COT     报告 {cot.get('report_date') or '—'}  管理基金净 {_f(cot.get('managed_net'))}  z {_f(cot.get('managed_net_z'))}")
     print(f"GLD 持仓 {etf.get('trade_date') or '—'}  {_f(etf.get('tonnes'))} 吨  30d {_f(etf.get('tonnes_change30'))} 吨")
     ok = paxg.get("available") and gld.get("available")
