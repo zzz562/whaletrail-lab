@@ -2420,7 +2420,7 @@ def _gold_leaderboard() -> tuple[pd.DataFrame, pd.DataFrame]:
 def _gold_daily_bars(start: str, end: str) -> dict:
     try:
         from whaletrail.data.cache import ParquetCache
-        df = ParquetCache(DATA_CACHE_DIR).get("GLD")
+        df = ParquetCache(DATA_CACHE_DIR).get("GC=F")
     except Exception:
         return {}
     if df is None or df.empty:
@@ -2620,7 +2620,7 @@ def page_gold() -> None:
     if view == "日线":
         dc1, dc2, _, _ = st.columns([1, 1, 1, 1])
         with dc1:
-            dstart = st.date_input("开始", value=date.today() - timedelta(days=90), key="gold_kline_dstart")
+            dstart = st.date_input("开始", value=date.today() - timedelta(days=180), key="gold_kline_dstart")
         with dc2:
             dend = st.date_input("结束", value=date.today(), key="gold_kline_dend")
         bars = _gold_daily_bars(str(dstart), str(dend))
@@ -2629,12 +2629,12 @@ def page_gold() -> None:
             df = _ohlc_from_bars(bars, n)
             _render_kline_panel(
                 df,
-                f"GLD 日线 · {dstart} → {dend}（自动缩放 y 轴）",
+                f"GC=F 黄金期货 · {dstart} → {dend}（USD，自动缩放 y 轴）",
                 bars=bars,
                 slice_n=n,
                 zero_baseline=False,
             )
-            st.caption("日线源 = `data_cache/GLD.parquet`；分时源 = Binance PAXG。")
+            st.caption("日线源 = `data_cache/GC=F.parquet`（COMEX 黄金期货，美元）；分时源 = Binance PAXG。")
         else:
             st.caption("该区间暂无 GLD 日线缓存。")
     else:
