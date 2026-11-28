@@ -39,7 +39,8 @@ traders:
     exposure: 1.0
   - name: atr_mom
     strategy: atr_mom
-    params: {period: 120, k: 2.5}
+    # 2026-11-28 今日5m回测与前70%/后30%分段均显示 period 288较已提交120减少换手并改善收益/回撤；paper进程自11-24未重启故该改动尚未生效，现确认落地。
+    params: {period: 288, k: 2.5}
     enabled: true
     exposure: 1.0
   - name: mom_ts
