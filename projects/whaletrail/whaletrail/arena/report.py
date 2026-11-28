@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from datetime import date
 
 from whaletrail.arena.rules import MAIN_BOARD_MAX_UNFILLED, MAIN_BOARD_MIN_FILLS, shrinkage
 
@@ -220,6 +221,151 @@ def orders_for(conn: sqlite3.Connection, handle: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def stock_quotes(conn: sqlite3.Connection, codes: list[str]) -> dict[str, dict]:
+    """Latest close, day change, and 5-session change for the given codes."""
+    if not codes or not _table(conn, "daily_kline"):
+        return {}
+    quotes: dict[str, dict] = {}
+    for code in dict.fromkeys(codes):
+        rows = conn.execute(
+            "SELECT trade_date, close FROM daily_kline "
+            "WHERE code = ? AND close IS NOT NULL ORDER BY trade_date DESC LIMIT 6",
+            (code,),
+        ).fetchall()
+        if not rows:
+            continue
+        closes = [float(row["close"]) for row in rows]
+        close = closes[0]
+        prev = closes[1] if len(closes) > 1 else None
+        base5 = closes[5] if len(closes) >= 6 else None
+        quotes[code] = {
+            "date": rows[0]["trade_date"],
+            "close": close,
+            "pct": (close / prev - 1) if prev else None,
+            "ret5": (close / base5 - 1) if base5 else None,
+        }
+    return quotes
+
+
+def holdings(conn: sqlite3.Connection, handle: str) -> list[dict]:
+    """Open positions: filled buys with no exit yet, marked at the latest close."""
+    if not _table(conn, "arena_orders"):
+        return []
+    rows = conn.execute(
+        """
+        SELECT o.id, o.code, COALESCE(c.name, u.name, o.code) AS name,
+               o.entry_date, o.qty, o.entry_fill, o.entry_cost, o.stop_price
+        FROM arena_orders o
+        LEFT JOIN arena_claims c ON c.id = o.claim_id
+        LEFT JOIN ashare_universe u ON u.code = o.code
+        WHERE o.handle = ? AND o.side = 'buy'
+          AND o.status = 'filled' AND o.exit_date IS NULL
+        ORDER BY o.entry_date, o.id
+        """,
+        (handle,),
+    ).fetchall()
+    positions = []
+    quotes = stock_quotes(conn, [row["code"] for row in rows])
+    for row in rows:
+        qty = int(row["qty"] or 0)
+        entry_fill = float(row["entry_fill"] or 0)
+        entry_cost = float(row["entry_cost"] or 0)
+        cost_base = entry_fill * qty + entry_cost
+        quote = quotes.get(row["code"]) or {}
+        mark = float(quote.get("close") or entry_fill)
+        market_value = mark * qty
+        pnl = market_value - cost_base
+        stop = row["stop_price"]
+        positions.append(
+            {
+                "code": row["code"],
+                "name": row["name"],
+                "entry_date": row["entry_date"],
+                "qty": qty,
+                "entry_fill": entry_fill,
+                "cost_base": cost_base,
+                "mark": mark,
+                "mark_date": quote.get("date"),
+                "market_value": market_value,
+                "pnl": pnl,
+                "ret": (pnl / cost_base) if cost_base else None,
+                "stop_price": float(stop) if stop is not None else None,
+                "gap_stop": (mark / float(stop) - 1) if stop else None,
+                "days": _days_between(row["entry_date"], quote.get("date")),
+            }
+        )
+    return positions
+
+
+def account(conn: sqlite3.Connection, handle: str) -> dict:
+    """Cash, marked positions, and the last settled equity for one contestant."""
+    positions = holdings(conn, handle)
+    market_value = sum(p["market_value"] for p in positions)
+    cash = None
+    row = conn.execute(
+        "SELECT cash FROM arena_participants WHERE handle = ?", (handle,)
+    ).fetchone()
+    if row is not None:
+        cash = float(row["cash"] or 0)
+    equity = None
+    asof = None
+    if _table(conn, "arena_equity"):
+        eq = conn.execute(
+            "SELECT trade_date, equity FROM arena_equity WHERE handle = ? "
+            "ORDER BY trade_date DESC LIMIT 1",
+            (handle,),
+        ).fetchone()
+        if eq is not None:
+            equity = float(eq["equity"] or 0)
+            asof = eq["trade_date"]
+    if cash is None:
+        cash = (equity - market_value) if equity is not None else 0.0
+    if equity is None:
+        equity = cash + market_value
+    base = cash + market_value
+    for pos in positions:
+        pos["weight"] = (pos["market_value"] / base) if base else None
+    return {
+        "handle": handle,
+        "cash": cash,
+        "market_value": market_value,
+        "equity": equity,
+        "asof": asof,
+        "positions": positions,
+    }
+
+
+def trades(conn: sqlite3.Connection, handle: str, limit: int = 200) -> list[dict]:
+    """Every buy order for one contestant, newest entry first."""
+    if not _table(conn, "arena_orders"):
+        return []
+    rows = conn.execute(
+        """
+        SELECT o.id, o.code, COALESCE(c.name, u.name, o.code) AS name,
+               o.entry_date, o.qty, o.entry_fill, o.entry_cost, o.stop_price,
+               o.status, o.skip_reason, o.exit_date, o.exit_reason,
+               o.exit_fill, o.pnl, o.ret_acct, o.ret_pred
+        FROM arena_orders o
+        LEFT JOIN arena_claims c ON c.id = o.claim_id
+        LEFT JOIN ashare_universe u ON u.code = o.code
+        WHERE o.handle = ? AND o.side = 'buy'
+        ORDER BY o.entry_date DESC, o.id DESC
+        LIMIT ?
+        """,
+        (handle, limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _days_between(start: str | None, end: str | None) -> int | None:
+    if not start or not end:
+        return None
+    try:
+        return (date.fromisoformat(end) - date.fromisoformat(start)).days
+    except ValueError:
+        return None
+
+
 def recent_claims(conn: sqlite3.Connection, limit: int = 40) -> list[dict]:
     if not _table(conn, "arena_claims"):
         return []
@@ -255,7 +401,7 @@ def hot_board(conn: sqlite3.Connection, recent_days: int = 3) -> list[dict]:
     """最近 N 个交易日的 forward 喊单，按代码聚合热度。
 
     这是“当下在推什么”，不是历史胜率：只看最近几个交易日里可识别的
-    forward 喊单，按被推次数排。
+    forward 喊单，按被推次数排。附带同期已结算的次日收益、行情和当前持仓人数。
     """
     if not _table(conn, "arena_claims"):
         return []
@@ -277,14 +423,47 @@ def hot_board(conn: sqlite3.Connection, recent_days: int = 3) -> list[dict]:
                COALESCE(MAX(c.name), c.code) AS name,
                COUNT(*) AS n,
                COUNT(DISTINCT c.handle) AS people,
+               MIN(c.entry_date) AS first,
                MAX(c.entry_date) AS latest,
+               MAX(po.created_at) AS last_post,
+               MAX(i.industry) AS industry,
+               AVG(o.ret_pred) AS avg_pred,
+               SUM(CASE WHEN o.ret_pred IS NOT NULL THEN 1 ELSE 0 END) AS settled,
                GROUP_CONCAT(DISTINCT p.display_name) AS callers
         FROM arena_claims c
         LEFT JOIN arena_participants p ON p.handle = c.handle
+        LEFT JOIN arena_posts po ON po.post_id = c.post_id
+        LEFT JOIN arena_orders o ON o.claim_id = c.id AND o.side = 'buy'
+        LEFT JOIN ashare_industry i ON i.code = c.code
         WHERE c.stance = 'forward' AND c.entry_date IN ({marks})
         GROUP BY c.code
         ORDER BY n DESC, latest DESC
         """,
         tuple(dates),
     ).fetchall()
-    return [dict(row) for row in rows]
+    hot = [dict(row) for row in rows]
+    if hot:
+        codes = [row["code"] for row in hot]
+        holders: dict[str, int] = {}
+        if _table(conn, "arena_orders"):
+            marks = ",".join("?" for _ in codes)
+            for row in conn.execute(
+                f"""
+                SELECT code, COUNT(DISTINCT handle) AS holders
+                FROM arena_orders
+                WHERE side = 'buy' AND status = 'filled' AND exit_date IS NULL
+                  AND code IN ({marks})
+                GROUP BY code
+                """,
+                tuple(codes),
+            ).fetchall():
+                holders[row["code"]] = int(row["holders"] or 0)
+        quotes = stock_quotes(conn, codes)
+        for row in hot:
+            quote = quotes.get(row["code"]) or {}
+            row["holders"] = holders.get(row["code"], 0)
+            row["close"] = quote.get("close")
+            row["pct"] = quote.get("pct")
+            row["ret5"] = quote.get("ret5")
+            row["settled"] = int(row["settled"] or 0)
+    return hot

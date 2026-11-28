@@ -1602,6 +1602,138 @@ def _arena_top_curves(conn, played: list[dict]) -> pd.DataFrame:
             frame.append({"日期": day, "收益": (last / 100000.0 - 1.0) * 100.0, "选手": label, "净值": last})
     return pd.DataFrame(frame)
 
+_ARENA_EXIT_LABELS = {
+    "stop_touch": "止损",
+    "stop_gap": "跳空",
+    "time": "到期",
+    "exit_call": "跟卖",
+}
+
+def _arena_trade_state(row: dict) -> str:
+    status = row.get("status")
+    if status == "filled":
+        if not row.get("exit_date"):
+            return "持仓中"
+        reason = _ARENA_EXIT_LABELS.get(row.get("exit_reason"))
+        return f"已平·{reason}" if reason else "已平"
+    if status == "locked":
+        return "待成交"
+    if status == "skipped":
+        return "涨停未成" if row.get("skip_reason") == "limit_up" else "未成交"
+    return status or "—"
+
+_ARENA_TABLE_HEIGHT = 420
+
+def _arena_pick(handle: str, row: dict | None, acct: dict, trade_rows: list[dict]) -> None:
+    """Right-hand detail panel for the selected contestant."""
+    position_rows = acct["positions"]
+    equity = acct["equity"] if acct.get("equity") is not None else 100000.0
+    ret = equity / 100000.0 - 1.0
+    base = acct["cash"] + acct["market_value"]
+    pos_ratio = (acct["market_value"] / base) if base else 0.0
+    name = "Arena" if handle == "grok" else ((row or {}).get("name") or handle)
+    seat = (row or {}).get("seat") or ""
+    seat_html = f"<span class='seat'>{_arena_esc(seat)}</span>" if seat else ""
+    home = "" if handle == "grok" else (
+        f" · <a href='https://x.com/{_arena_esc(handle)}' target='_blank'>主页</a>"
+    )
+    with st.container(key="arena_pick_head"):
+        title_col, view_col = st.columns([1.45, 1], gap="small")
+        with title_col:
+            st.markdown(
+                f"<div class='arena-pick-titlebar'>"
+                f"<span class='arena-pick-title'>{_arena_esc(name)}{seat_html}</span>"
+                f"<span class='arena-handle'>@{_arena_esc(handle)}{home}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with view_col:
+            view = st.segmented_control(
+                "视图",
+                ["hold", "trades"],
+                default="hold",
+                format_func=lambda v: (
+                    f"持仓 {len(position_rows)}" if v == "hold" else f"交易记录 {len(trade_rows)}"
+                ),
+                label_visibility="collapsed",
+                key="arena_panel_view",
+            )
+        if view is None:
+            view = "hold"
+        st.markdown(
+            f"<div class='arena-pick-stats'>"
+            f"净值 <span class='v'>¥{equity:,.0f}</span>"
+            f"<span class='sep'>·</span>收益 "
+            f"<span class='v {'gold' if ret > 0 else ('bad' if ret < 0 else '')}'>{_arena_pct(ret)}</span>"
+            f"<span class='sep'>·</span>仓位 <span class='v'>{pos_ratio * 100:.0f}%</span>"
+            f"<span class='sep'>·</span>现金 <span class='v'>¥{acct['cash']:,.0f}</span>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    if view == "hold":
+        if position_rows:
+            frame = pd.DataFrame([
+                {
+                    "股票": p["name"],
+                    "代码": p["code"].split(".")[-1],
+                    "数量": p["qty"],
+                    "成本": p["entry_fill"],
+                    "现价": p["mark"],
+                    "市值": p["market_value"],
+                    "浮动": p["pnl"],
+                    "收益率": (p["ret"] or 0) * 100 if p["ret"] is not None else None,
+                    "仓位": (p["weight"] or 0) * 100 if p["weight"] is not None else None,
+                    "持有(天)": p["days"],
+                    "距止损": (p["gap_stop"] or 0) * 100 if p["gap_stop"] is not None else None,
+                }
+                for p in position_rows
+            ])
+            styled = _style_base(frame.style.hide(axis="index")).format({
+                "数量": "{:,.0f}", "成本": "{:,.2f}", "现价": "{:,.2f}", "市值": "{:,.0f}",
+                "浮动": "{:+,.0f}", "收益率": "{:+.2f}%", "仓位": "{:.1f}%",
+                "持有(天)": "{:.0f}", "距止损": "{:+.2f}%",
+            }, na_rep="—")
+            styled = styled.map(_num_style, subset=["浮动", "收益率"])
+            _show(styled, height=_ARENA_TABLE_HEIGHT)
+            st.caption("现价取最近日线收盘；仓位按现金 + 持仓市值。")
+        else:
+            st.markdown(
+                f"<div class='arena-empty' style='height:{_ARENA_TABLE_HEIGHT}px'>当前空仓</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption("空仓。" if trade_rows else "还没有成交记录。")
+    else:
+        if trade_rows:
+            frame = pd.DataFrame([
+                {
+                    "买入日": (t["entry_date"] or "")[5:] or "—",
+                    "股票": t["name"],
+                    "代码": t["code"].split(".")[-1],
+                    "状态": _arena_trade_state(t),
+                    "数量": t["qty"],
+                    "买入价": t["entry_fill"],
+                    "卖出日": (t["exit_date"] or "")[5:] or "—",
+                    "卖出价": t["exit_fill"],
+                    "收益": t["ret_acct"] * 100 if t["ret_acct"] is not None else None,
+                    "盈亏": t["pnl"],
+                }
+                for t in trade_rows
+            ])
+            styled = _style_base(frame.style.hide(axis="index")).format({
+                "数量": "{:,.0f}", "买入价": "{:,.2f}", "卖出价": "{:,.2f}",
+                "收益": "{:+.2f}%", "盈亏": "{:+,.0f}",
+            }, na_rep="—")
+            styled = styled.map(_num_style, subset=["收益", "盈亏"])
+            _show(styled, height=_ARENA_TABLE_HEIGHT)
+            st.caption("收益和盈亏只算已平仓；显示最近 30 笔。")
+        else:
+            st.markdown(
+                f"<div class='arena-empty' style='height:{_ARENA_TABLE_HEIGHT}px'>还没有成交记录</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption("空仓。" if not position_rows else "还没有成交记录。")
+
 MINUTE_INDEX_CODE = "sh.000001"
 MINUTE_INDEX_NAME = "上证指数"
 MINUTE_INDEX_CODES = {MINUTE_INDEX_CODE}
@@ -1886,7 +2018,16 @@ def page_minute() -> None:
 def page_arena() -> None:
     try:
         from whaletrail.arena.ledger import connect
-        from whaletrail.arena.report import contest_span, equity_series, hot_board, leaderboard, stock_board, tape
+        from whaletrail.arena.report import (
+            account,
+            contest_span,
+            equity_series,
+            hot_board,
+            leaderboard,
+            stock_board,
+            tape,
+            trades,
+        )
         conn = connect(DB_PATH)
         board = leaderboard(conn)
         span = contest_span(conn)
@@ -1900,8 +2041,9 @@ def page_arena() -> None:
         st.info("名册还没入账。")
         return
     if st.session_state.pop("_arena_reset", False):
-        for key in ("arena_focus", "arena_code", "arena_people", "arena_stocks"):
+        for key in ("arena_focus", "arena_code", "arena_person"):
             st.session_state.pop(key, None)
+        st.session_state["arena_pick_gen"] = int(st.session_state.get("arena_pick_gen", 0)) + 1
 
     names = {r["handle"]: r["name"] for r in board}
     by_handle = {r["handle"]: r for r in board}
@@ -1913,6 +2055,12 @@ def page_arena() -> None:
     focus_code = st.session_state.get("arena_code")
     if focus not in names:
         focus = None
+    panel_handle = st.session_state.get("arena_person")
+    if panel_handle not in names:
+        panel_handle = "grok" if "grok" in names else (board[0]["handle"] if board else None)
+    # Bumping the generation clears the row selection of every arena table, so a
+    # click in one table does not keep re-applying on the next rerun.
+    pick_gen = int(st.session_state.get("arena_pick_gen", 0))
 
     grok_ret = _arena_pct(_arena_ret(grok["equity"])) if grok and grok.get("equity") is not None else "—"
     grok_ret_raw = _arena_ret(grok["equity"]) if grok and grok.get("equity") is not None else None
@@ -1930,6 +2078,21 @@ def page_arena() -> None:
         f".arena-stat .v{{color:#e6edf3;font-size:15px;font-weight:700;}}"
         f".arena-stat .v.gold{{color:#e6b450;}}"
         f".arena-stat .v.bad{{color:#f87171;}}"
+        f".arena-col-title,.arena-pick-title{{font-size:18px;font-weight:800;letter-spacing:-.02em;line-height:32px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}"
+        f".arena-pick-titlebar{{display:flex;align-items:center;gap:10px;height:32px;min-width:0;}}"
+        f".arena-pick-title .seat{{margin-left:8px;font-size:11px;font-weight:600;line-height:16px;color:#8b98a9;"
+        f"border:1px solid #1e2a3a;border-radius:999px;padding:1px 7px;vertical-align:middle;}}"
+        f".arena-handle{{color:#8b98a9;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}"
+        f".arena-handle a{{color:#7dd3fc;text-decoration:none;}}"
+        f".arena-col-sub,.arena-pick-stats{{color:#8b98a9;font-size:12px;line-height:20px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}}"
+        f".arena-pick-stats .v{{color:#e6edf3;font-weight:700;font-family:var(--wt-mono);}}"
+        f".arena-pick-stats .v.gold{{color:#e6b450;}}"
+        f".arena-pick-stats .v.bad{{color:#f87171;}}"
+        f".arena-pick-stats .sep{{color:#3a4a5d;margin:0 7px;}}"
+        f".arena-empty{{display:flex;align-items:center;justify-content:center;border:1px dashed #1e2a3a;border-radius:10px;color:#5b6b7d;font-size:13px;}}"
+        f".st-key-arena_pick_head{{gap:0 !important;}}"
+        f".st-key-arena_pick_head [data-testid='stHorizontalBlock']{{margin-bottom:0 !important;}}"
+        f"@media (min-width:901px){{.st-key-arena_list_head,.st-key-arena_pick_head{{height:64px !important;min-height:64px;overflow:hidden;}}}}"
         f"@media (max-width:900px){{"
         f".arena-head{{flex-direction:column;align-items:flex-start;gap:12px;}}"
         f".arena-head-stats{{width:100%;justify-content:space-between;gap:10px 18px;}}"
@@ -1945,7 +2108,7 @@ def page_arena() -> None:
         f"<div class='arena-stat'><span class='k'>在赛</span><span class='v'>{in_race} / 100</span></div>"
         f"<div class='arena-stat'><span class='k'>有成交</span><span class='v'>{len(played)}</span></div>"
         f"<div class='arena-stat'><span class='k'>结算到</span><span class='v'>{span.get('asof') or '—'}</span></div>"
-        f"<div class='arena-stat'><span class='k'>Grok</span><span class='v {grok_class}'>{grok_ret}</span></div>"
+        f"<div class='arena-stat'><span class='k'>Arena</span><span class='v {grok_class}'>{grok_ret}</span></div>"
         f"</div>"
         f"</div>",
         unsafe_allow_html=True,
@@ -1968,11 +2131,11 @@ def page_arena() -> None:
     frame = []
     if dates:
         for row in race:
-            tag = "Grok" if row["handle"] == "grok" else row["name"]
+            tag = "Arena" if row["handle"] == "grok" else row["name"]
             last = 100000.0
             points = series[row["handle"]]
-            layer = "Grok" if row["handle"] == "grok" else "其他人"
-            if layer == "Grok":
+            layer = "Arena" if row["handle"] == "grok" else "其他人"
+            if layer == "Arena":
                 opacity, width = 1.0, 1.75
             else:
                 opacity = _arena_rank_opacity(rank_of[tag], len(ranked))
@@ -2010,15 +2173,15 @@ def page_arena() -> None:
     if frame:
         df = pd.DataFrame(frame)
         df["日期"] = pd.to_datetime(df["日期"])
-        df["_draw"] = df["层"].map({"其他人": 0, "沪深300": 1, "Grok": 2}).fillna(0)
+        df["_draw"] = df["层"].map({"其他人": 0, "沪深300": 1, "Arena": 2}).fillna(0)
         df["_rank"] = df["选手"].map(lambda n: rank_of.get(n, -1))
-        # Weaker names paint first, so the leader and Grok stay on top.
+        # Weaker names paint first, so the leader and Arena stay on top.
         df = df.sort_values(["_draw", "_rank", "日期"], ascending=[True, False, True])
         present = set(df["选手"])
-        domain = [n for n in (["Grok", "沪深300"] + ranked) if n in present]
+        domain = [n for n in (["Arena", "沪深300"] + ranked) if n in present]
         colors = []
         for name in domain:
-            if name == "Grok":
+            if name == "Arena":
                 colors.append("#e6b450")
             elif name == "沪深300":
                 colors.append("#8b98a9")
@@ -2103,16 +2266,20 @@ def page_arena() -> None:
     else:
         st.caption("还没有足够的净值可以画走势。")
 
-    people_col, stock_col = st.columns(2, gap="large")
+    people_col, pick_col = st.columns([1.05, 1], gap="large")
     with people_col:
-        st.markdown("**参赛选手**")
-        st.caption("按账户净值排，Grok 固定第一行。主榜 ≥10 笔且买不进率 <40%，其余在观察席。")
+        with st.container(key="arena_list_head"):
+            st.markdown("<div class='arena-col-title'>参赛选手</div>", unsafe_allow_html=True)
+            st.markdown(
+                "<div class='arena-col-sub'>按账户净值排，Arena 固定第一行。点一行看右侧持仓与交易。</div>",
+                unsafe_allow_html=True,
+            )
         people_rows = []
         people_index = []
         if grok:
             people_index.append(grok)
             people_rows.append({
-                "选手": "Grok",
+                "选手": "Arena",
                 "账户收益": grok_ret,
                 "预测胜率": _arena_pct(grok["win_rate"]),
                 "笔数": grok["n"],
@@ -2139,16 +2306,21 @@ def page_arena() -> None:
                 column_config={"主页": st.column_config.LinkColumn("主页", display_text="打开")},
                 hide_index=True,
                 width="stretch",
+                height=_ARENA_TABLE_HEIGHT,
                 on_select="rerun",
                 selection_mode="single-row",
-                key="arena_people",
+                key=f"arena_people_{pick_gen}",
             )
             picked = list(getattr(getattr(event, "selection", None), "rows", []) or [])
             if picked:
-                focus = people_index[picked[0]]["handle"]
-                st.session_state["arena_focus"] = focus
+                panel_handle = people_index[picked[0]]["handle"]
+                focus = panel_handle
+                st.session_state["arena_person"] = panel_handle
+                st.session_state["arena_focus"] = panel_handle
                 st.session_state.pop("arena_code", None)
+                st.session_state["arena_pick_gen"] = pick_gen + 1
                 focus_code = None
+        st.caption(f"共 {len(played)} 位有成交，按账户净值排。")
         gone = [r for r in board if r.get("status") in ("eliminated", "removed")]
         if gone:
             with st.expander(f"已出局 / 移出（{len(gone)}）"):
@@ -2162,37 +2334,81 @@ def page_arena() -> None:
                     for r in gone
                 ]
                 _show(_style_base(pd.DataFrame(gone_rows).style.hide(axis="index")), width="stretch")
-    with stock_col:
-        st.markdown("**当下热推**")
-        st.caption("最近 5 个交易日的向前喊单，按被推次数排。点一行看对应推票记录。")
-        hot_rows = []
-        if hot:
-            for s in hot[:12]:
-                hot_rows.append({
-                    "股票": s["name"],
-                    "代码": s["code"],
-                    "被推": s["n"],
-                    "人数": s["people"],
-                    "最新": s["latest"],
-                    "谁": (s.get("callers") or "—")[:26],
-                })
-        if hot_rows:
-            hevent = st.dataframe(
-                pd.DataFrame(hot_rows),
-                hide_index=True,
-                width="stretch",
-                on_select="rerun",
-                selection_mode="single-row",
-                key="arena_hot",
-            )
-            hpicked = list(getattr(getattr(hevent, "selection", None), "rows", []) or [])
-            if hpicked:
-                focus_code = hot[:12][hpicked[0]]["code"]
-                st.session_state["arena_code"] = focus_code
-                st.session_state.pop("arena_focus", None)
-                focus = None
+    with pick_col:
+        if panel_handle:
+            acct = account(conn, panel_handle)
+            trade_rows = trades(conn, panel_handle, limit=30)
+            _arena_pick(panel_handle, by_handle.get(panel_handle), acct, trade_rows)
         else:
-            st.caption("最近还没有可识别的向前喊单。")
+            st.caption("点左侧选手，这里显示持仓和交易记录。")
+
+    st.markdown("**当下热推**")
+    hot_view = hot[:12]
+    if hot_view:
+        hot_people = len({
+            p.strip()
+            for s in hot_view
+            for p in (s.get("callers") or "").split(",")
+            if p.strip()
+        })
+        st.caption(
+            f"最近 5 个交易日 · {len(hot_view)} 只被推 · "
+            f"{sum(int(s['n'] or 0) for s in hot_view)} 次喊单 · {hot_people} 位选手提到。"
+            "点一行看该票的推票记录。"
+        )
+        max_n = max(int(s["n"] or 1) for s in hot_view)
+        hot_frame = pd.DataFrame([
+            {
+                "股票": s["name"],
+                "代码": s["code"],
+                "行业": s.get("industry") or "—",
+                "被推": s["n"],
+                "人数": s["people"],
+                "首推": (s.get("first") or "")[5:] or "—",
+                "最近": _arena_when(s.get("last_post"))[:5],
+                "次日均涨": (s["avg_pred"] * 100) if s.get("avg_pred") is not None else None,
+                "最新价": s.get("close"),
+                "当日": (s["pct"] * 100) if s.get("pct") is not None else None,
+                "5日": (s["ret5"] * 100) if s.get("ret5") is not None else None,
+                "在持": s.get("holders", 0),
+                "谁": (s.get("callers") or "—")[:28],
+            }
+            for s in hot_view
+        ])
+        hevent = st.dataframe(
+            hot_frame,
+            hide_index=True,
+            width="stretch",
+            on_select="rerun",
+            selection_mode="single-row",
+            key=f"arena_hot_{pick_gen}",
+            column_config={
+                "被推": st.column_config.ProgressColumn(
+                    "被推", min_value=0, max_value=max_n, format="%d",
+                    help="最近 5 个交易日里被提到的次数",
+                ),
+                "人数": st.column_config.NumberColumn("人数", format="%d", help="提到它的选手数"),
+                "次日均涨": st.column_config.NumberColumn(
+                    "次日均涨", format="%+.2f%%", help="已结算喊单的次日收盘平均收益"
+                ),
+                "最新价": st.column_config.NumberColumn("最新价", format="%.2f"),
+                "当日": st.column_config.NumberColumn("当日", format="%+.2f%%"),
+                "5日": st.column_config.NumberColumn("5日", format="%+.2f%%"),
+                "在持": st.column_config.NumberColumn(
+                    "在持", format="%d", help="当前仍持有该票的参赛账号数"
+                ),
+            },
+        )
+        hpicked = list(getattr(getattr(hevent, "selection", None), "rows", []) or [])
+        if hpicked:
+            focus_code = hot_view[hpicked[0]]["code"]
+            st.session_state["arena_code"] = focus_code
+            st.session_state.pop("arena_focus", None)
+            st.session_state["arena_pick_gen"] = pick_gen + 1
+            focus = None
+        st.caption("次日均涨只算已结算的次日收盘口径；首推 / 最近都指这个 5 日窗口；行情取最近一根日线收盘。")
+    else:
+        st.caption("最近还没有可识别的向前喊单。")
 
     with st.expander("历史推票表现（已平仓）"):
         st.caption("按胜率排，至少结算 2 笔的在前，1 笔的在后。这里只说明过去成绩，不是当前推荐。")
@@ -2219,13 +2435,14 @@ def page_arena() -> None:
                 width="stretch",
                 on_select="rerun",
                 selection_mode="single-row",
-                key="arena_stocks",
+                key=f"arena_stocks_{pick_gen}",
             )
             spicked = list(getattr(getattr(sevent, "selection", None), "rows", []) or [])
             if spicked:
                 focus_code = show_stocks[spicked[0]]["code"]
                 st.session_state["arena_code"] = focus_code
                 st.session_state.pop("arena_focus", None)
+                st.session_state["arena_pick_gen"] = pick_gen + 1
                 focus = None
         else:
             st.caption("还没有结算完的票。")
@@ -2259,7 +2476,7 @@ def page_arena() -> None:
     body = []
     for r in feed:
         full = " ".join((r.get("text") or "").split())
-        who_name = "Grok" if r["handle"] == "grok" else names.get(r["handle"], r["handle"])
+        who_name = "Arena" if r["handle"] == "grok" else names.get(r["handle"], r["handle"])
         home = "" if r["handle"] == "grok" else f"<a href='https://x.com/{_arena_esc(r['handle'])}' target='_blank'>主页</a>"
         post = f"<a href='{_arena_esc(r.get('permalink') or '')}' target='_blank'>帖子</a>" if r.get("permalink") else "—"
         short = _arena_esc(_arena_blurb(full, 40)) or "—"

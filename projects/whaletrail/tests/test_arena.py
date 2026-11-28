@@ -10,7 +10,7 @@ from whaletrail.arena.ledger import (
     load_universe,
     settle_through,
 )
-from whaletrail.arena.report import leaderboard
+from whaletrail.arena.report import account, holdings, hot_board, leaderboard, trades
 from whaletrail.arena.rules import CN, canonical_code, shrinkage
 from whaletrail.storage.schema import create_tables
 
@@ -481,6 +481,7 @@ def test_roster_file_loads():
     people = load_roster(roster_path())
     handles = [p["handle"] for p in people]
     assert handles[0] == "grok"
+    assert people[0]["display_name"] == "Arena"
     assert "fighterpromoter" in handles
     assert "edgarzepedatava" in handles
     assert len(handles) == 100
@@ -685,3 +686,74 @@ def test_mixed_post_rejects_only_the_mismatched_leg(tmp_path):
         for r in conn.execute("SELECT name, reject_reason FROM arena_claims WHERE post_id = 'nc4'")
     }
     assert reasons == {"君正股份": "name_code_mismatch", "平安银行": None}
+
+
+def test_holdings_and_trades_follow_the_ledger(tmp_path):
+    conn = build(tmp_path)
+    by_code, by_name = load_universe(conn)
+    ingest(conn, sheet(), cn(2026, 3, 2, 9, 0), by_code, by_name, is_trading)
+    bar(conn, "sz.000001", "2026-02-27", 20, 20, 20, 20)
+    bar(conn, "sz.000001", "2026-03-02", 20, 21, 19.5, 21)
+    bar(conn, "sz.000001", "2026-03-03", 21, 21.5, 20.5, 21)
+    idx(conn, "2026-03-02", 4000, 4000)
+    idx(conn, "2026-03-03", 4000, 4000)
+    conn.commit()
+
+    settle_through(conn, date(2026, 3, 2), is_trading)
+    open_pos = holdings(conn, "alpha")
+    assert len(open_pos) == 1
+    assert open_pos[0]["qty"] == 900
+    assert open_pos[0]["mark"] == 21
+    assert open_pos[0]["market_value"] == 18900
+    assert open_pos[0]["pnl"] > 0
+    assert open_pos[0]["days"] == 1
+    acct = account(conn, "alpha")
+    assert acct["market_value"] == 18900
+    assert acct["cash"] < 100000
+    assert acct["positions"][0]["weight"] > 0
+
+    settle_through(conn, date(2026, 3, 3), is_trading)
+    assert holdings(conn, "alpha") == []
+    trade = trades(conn, "alpha")[0]
+    assert trade["entry_date"] == "2026-03-02"
+    assert trade["exit_date"] == "2026-03-03"
+    assert trade["exit_reason"] == "time"
+    assert trade["ret_acct"] is not None
+    assert account(conn, "alpha")["market_value"] == 0
+
+
+def test_hot_board_reports_quotes_settlement_and_holders(tmp_path):
+    conn = build(tmp_path)
+    conn.execute(
+        "INSERT INTO ashare_industry (code, name, industry) VALUES (?, ?, ?)",
+        ("sz.000001", "平安银行", "银行"),
+    )
+    by_code, by_name = load_universe(conn)
+    ingest(conn, sheet(), cn(2026, 3, 2, 9, 0), by_code, by_name, is_trading)
+    for day, o, c in [
+        ("2026-02-27", 20, 20),
+        ("2026-03-02", 20, 21),
+        ("2026-03-03", 21, 21),
+    ]:
+        bar(conn, "sz.000001", day, o, o + 0.5, o - 0.5, c)
+    idx(conn, "2026-03-02", 4000, 4000)
+    idx(conn, "2026-03-03", 4000, 4000)
+    conn.commit()
+
+    settle_through(conn, date(2026, 3, 2), is_trading)
+    row = hot_board(conn, recent_days=5)[0]
+    assert row["code"] == "sz.000001"
+    assert row["n"] == 1 and row["people"] == 1
+    assert row["first"] == "2026-03-02" and row["latest"] == "2026-03-02"
+    assert row["callers"] == "甲"
+    assert row["industry"] == "银行"
+    assert row["holders"] == 1
+    assert row["close"] == 21
+    assert row["pct"] is not None
+    assert row["avg_pred"] is not None and row["settled"] == 1
+
+    settle_through(conn, date(2026, 3, 3), is_trading)
+    row = hot_board(conn, recent_days=5)[0]
+    assert row["settled"] == 1
+    assert row["avg_pred"] is not None
+    assert row["holders"] == 0
