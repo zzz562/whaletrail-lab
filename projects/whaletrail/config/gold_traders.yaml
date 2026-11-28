@@ -45,8 +45,9 @@ traders:
     exposure: 1.0
   - name: mom_ts
     strategy: mom_ts
+    # 2026-11-29 paper手续费19620.80/净值81452.69约24%，11-26至11-28高波动期密集换手（26日19笔）；5m回测延长n至288-4320几乎不降交易次数，故先停用。
     params: {n: 144}
-    enabled: true
+    enabled: false
     exposure: 1.0
   - name: zscore_revert
     strategy: zscore_revert
