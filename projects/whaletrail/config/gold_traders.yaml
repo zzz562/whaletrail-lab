@@ -14,8 +14,9 @@ traders:
     exposure: 1.0
   - name: macd
     strategy: macd
+    # 2026-11-30 paper手续费13776.46/净值88249.74约15.61%，昨日至今再成交5笔（含17:55卖出后18:25仅30分钟再开仓）；5m回测拉长fast/slow/signal至96/192/48等几乎不降交易次数（802→最多减至786），故先停用。
     params: {fast: 48, slow: 96, signal: 24}
-    enabled: true
+    enabled: false
     exposure: 1.0
   - name: boll_break
     strategy: boll_break
