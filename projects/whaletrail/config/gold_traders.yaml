@@ -9,7 +9,8 @@ traders:
     exposure: 1.0
   - name: ema
     strategy: ema_cross
-    params: {fast: 36, slow: 72}
+    # 2026-12-01 paper手续费10272.96/净值89611.34约11.46%，22笔中含11-28 20:45-20:55仅10分钟往返，且11-29 23:35在3691.57追高后11-30 02:50于3654.68卖出；5m回测将fast/slow从36/72拉长至72/144，交易次数798→618并改善收益/回撤。
+    params: {fast: 72, slow: 144}
     enabled: true
     exposure: 1.0
   - name: macd
