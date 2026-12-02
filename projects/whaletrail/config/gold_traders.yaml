@@ -53,6 +53,7 @@ traders:
     exposure: 1.0
   - name: zscore_revert
     strategy: zscore_revert
-    params: {period: 288, entry: 2.0}
+    # 2026-12-03 snapshot波动率20d 33.30%、ATR 2.62%，MA20/50/200均向下；该账户12-01 11:20已平仓；周五NFP与12/9 FOMC前波动风险高；5m回测将entry 2.0→2.5，交易次数236→173并改善收益/回撤。
+    params: {period: 288, entry: 2.5}
     enabled: true
     exposure: 1.0
