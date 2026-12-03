@@ -4,7 +4,8 @@
 traders:
   - name: sma
     strategy: sma_cross
-    params: {fast: 60, slow: 120}
+    # 2026-12-04 snapshot显示PAXG 24h +1.93%、GLD 1d +2.21%/5d +4.69%但MA20/50/200仍向下、GLD 20d -7.97%；sma于12-03 20:30在3734.33卖出已空仓；今日稍后BLS公布11月非农；5m回测将fast/slow从60/120拉长至90/180，交易次数786→653并改善收益/回撤（72/144反而增至804笔，故不套用ema的加倍）。
+    params: {fast: 90, slow: 180}
     enabled: true
     exposure: 1.0
   - name: ema
