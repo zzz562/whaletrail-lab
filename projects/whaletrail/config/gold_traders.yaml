@@ -10,8 +10,8 @@ traders:
     exposure: 1.0
   - name: ema
     strategy: ema_cross
-    # 2026-12-01 paper手续费10272.96/净值89611.34约11.46%，22笔中含11-28 20:45-20:55仅10分钟往返，且11-29 23:35在3691.57追高后11-30 02:50于3654.68卖出；5m回测将fast/slow从36/72拉长至72/144，交易次数798→618并改善收益/回撤。
-    params: {fast: 72, slow: 144}
+    # 2026-12-05 snapshot: PAXG 3744.57 24h+0.71%、GLD 1d+2.21%/5d+4.69%但仍 MA20/50/200 向下、DXY 105.05 20d+3.45%、波动率20d 31.13%；paper ema 净值最低 90,838 且 pending；5m回测将 fast/slow 72/144→96/192，交易 607→435、收益/回撤改善。
+    params: {fast: 96, slow: 192}
     enabled: true
     exposure: 1.0
   - name: macd
