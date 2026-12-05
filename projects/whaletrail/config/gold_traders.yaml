@@ -27,7 +27,8 @@ traders:
     exposure: 1.0
   - name: boll_revert
     strategy: boll_revert
-    params: {period: 120, k: 2.5}
+    # 2026-12-06 snapshot: PAXG 3753.38 24h+0.35%，MA20/50/200仍向下；paper该账户12-05 13:00买入、16:50卖出完成日内往返，手续费+900.58；BLS 11月非农-6,000，下周FOMC 12-08/09（含SEP）；5m回测将k 2.5→3.0，交易706→522并改善收益/回撤。
+    params: {period: 120, k: 3.0}
     enabled: true
     exposure: 1.0
   - name: rsi_revert
