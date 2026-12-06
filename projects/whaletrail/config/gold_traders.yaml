@@ -22,7 +22,8 @@ traders:
     exposure: 1.0
   - name: boll_break
     strategy: boll_break
-    params: {period: 120, k: 2.5}
+    # 2026-12-07 snapshot: PAXG 3773.53 24h+0.54%，MA20转上但MA50/200仍下，VIX 21.67 1d+17.39%；paper该账户12-06四次日内往返（最短约10分钟，16:30/16:40买卖价同为3766.02），当日手续费3575.12、净值93220.07→89647.69；本周FOMC 12-08/09（含SEP）；5m回测k 2.5→3.0仅800→776几乎无效，k 3.5则交易800→508并改善收益/回撤。
+    params: {period: 120, k: 3.5}
     enabled: true
     exposure: 1.0
   - name: boll_revert
