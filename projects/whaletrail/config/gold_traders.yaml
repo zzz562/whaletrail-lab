@@ -47,7 +47,8 @@ traders:
   - name: atr_mom
     strategy: atr_mom
     # 2026-11-28 今日5m回测与前70%/后30%分段均显示 period 288较已提交120减少换手并改善收益/回撤；paper进程自11-24未重启故该改动尚未生效，现确认落地。
-    params: {period: 288, k: 2.5}
+    # 2026-12-10 snapshot: PAXG 3804.92 24h +1.70%，GLD 1d +2.35%/5d +5.16%/20d -4.51%，MA20上而MA50/200下；paper atr_mom 在12-09 UTC成交5笔、当日手续费2136.22，含FOMC 19:00 UTC急跌时19:15于3701.62卖出、20:05于3777.94买回，累计手续费14239.00/净值86258.41约16.51%；5m回测将period 288→432，交易617→535并改善收益/回撤。
+    params: {period: 432, k: 2.5}
     enabled: true
     exposure: 1.0
   - name: mom_ts
