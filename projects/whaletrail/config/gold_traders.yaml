@@ -45,7 +45,8 @@ traders:
     exposure: 1.0
   - name: donchian
     strategy: donchian
-    params: {n: 144}
+    # 2026-12-17 snapshot: PAXG 3642.00（2026-12-16 22:50 UTC）24h -1.28%，12-16 UTC 5m 高低 3600.00–3687.99，GLD 日线 335.07（12-16）1d -1.20%/5d -5.00%/20d -4.94%，MA20/50/200 均向下，DXY 106.58 20d +2.62%；news 12-16 12:22 TSX futures inch lower amid gold price drop、19:37 Canadian yields rise amid elevated Fed rate hike odds；paper donchian 在 12-14 02:10 UTC 卖 3686.79 后 12-15 03:20 UTC 买 3677.39，12-16 08:25 UTC 再卖 3659.62，这次回补低于卖价，累计手续费 10369.02/净值 87269.64 约 11.88%；n 仍为默认 144 从未调过；5m 回测将 n 144→288，交易 402→218，收益 -83.18%→-64.66%，回撤 -83.24%→-69.80%。
+    params: {n: 288}
     enabled: true
     exposure: 1.0
   - name: atr_mom
