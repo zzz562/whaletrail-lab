@@ -43,7 +43,8 @@ traders:
     exposure: 1.0
   - name: rsi_revert
     strategy: rsi_revert
-    params: {period: 36, low: 25, high: 75}
+    # 2026-12-20 snapshot: PAXG 3635.71（12-19 22:40 UTC）24h +0.02%，12-19 UTC 5m 高低仅 3631.29–3641.55（$10.26 窄幅），MA50/200 向下、DXY 106.05（20d +2.07%），本周 ECB/BOJ 跟随美联储加息后金价周线承压且周末流动性低；paper rsi_revert 在 12-19 UTC 成交 3 笔（11:45 卖 3638.12、18:05 买 3634.43、21:15 卖 3637.46），晚间 3 小时 10 分往返仅 $3.03 价差却付 $981.71 手续费，净值降至 99415.05、累计手续费 5939.32/净值约 5.97%，目前空仓且 period=36 从未调整；5m 回测将 period 36→48（low 25/high 75 不变），交易 230→91，收益 -64.60%→-50.52%，回撤 -65.60%→-50.81%。
+    params: {period: 48, low: 25, high: 75}
     enabled: true
     exposure: 1.0
   - name: donchian
