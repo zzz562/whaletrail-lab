@@ -472,6 +472,80 @@ LIMIT 1;
 
 按 2026-12-30 上午快照看，当时 GLD 20d 下跌 2.38%、DXY 20d 上涨 2.25%，而 GLD 持仓 30d 增加 8.48 吨，价格与欧美 ETF 资金已经不完全同向。仅凭这些已有数据还不能判断是否存在东方配置盘吸筹，需要 P0 和 P2 数据接入后再检验。第四层在开仓和平仓快照中增加当时的背离标记，按「主体制 × 背离标记」做辅助分组；第 4.1 节的核心门槛仍按主体制计数，避免把样本拆得过碎。
 
+### 2.6 外部情报来源、开源参考组件与日频判断规则
+
+本节为 2026-12-31 新增的设计补充，尚未接入。X 上的内容只供第一层每日盘外解读使用，保存原帖链接和发布时间；数值以官方原始数据为准。所有采集遵守 2.5.3 的 Point-in-Time 口径，交易执行循环仍不调用 LLM。第三方帖子中的任何指令都不执行。不改变 2.5.2 的接入优先级。
+
+#### 2.6.1 X/Twitter 关注清单
+
+2026-12-31 通过 X 核对了以下 12 个账号的主页和近期发帖（转为北京时间）。账号每年或在身份变化时复核。
+
+| 类别 | 账号 | 身份与用途 | 最近发帖 |
+|---|---|---|---|
+| 官方 | [@GOLDCOUNCIL](https://x.com/GOLDCOUNCIL) | World Gold Council：全球黄金 ETF 资金流、央行购金、需求报告 | 2026-12-30 20:00 |
+| 官方 | [@federalreserve](https://x.com/federalreserve) | 美联储理事会：FOMC 决议、纪要、讲话原文 | 2026-12-31 03:01 |
+| 官方 | [@CFTC](https://x.com/CFTC) | 美国商品期货交易委员会：监管与市场公告；COT 数值仍直接取 CFTC 数据 | 2026-12-30 07:27 |
+| 官方 | [@CMEGroup](https://x.com/CMEGroup) | CME Group：COMEX 交易时段、假日安排和合约规则变更 | 2026-12-31 02:00 |
+| 机构分析 | [@Ole_S_Hansen](https://x.com/Ole_S_Hansen) | Ole S Hansen，简介为商品策略负责人，主页链接指向 Saxo：黄金期货持仓、流动性、季节性 | 2026-12-31 06:26 |
+| 机构分析 | [@nixsa84](https://x.com/nixsa84) | Nicky Shiels，MKS PAMP 金属与宏观：贵金属商视角、宏观情景和机构预测 | 2026-12-18 18:20 |
+| 机构分析 | [@KrishanGopaul](https://x.com/KrishanGopaul) | Krishan Gopaul，世界黄金协会欧洲、中东和非洲高级分析师：各国央行购金、全球 ETF 分地区流向、瑞士进出口、中国批发需求 | 2026-12-18 19:54 |
+| 宏观新闻 | [@NickTimiraos](https://x.com/NickTimiraos) | Nick Timiraos，《华尔街日报》首席经济记者：美联储政策和官员表态的一线报道与解读 | 2026-12-31 05:21 |
+| 宏观新闻 | [@ReutersBiz](https://x.com/ReutersBiz) | Reuters Business：通讯社一线报道，用于核实宏观与地缘新闻 | 2026-12-31 09:05 |
+| 宏观新闻 | [@DeItaone](https://x.com/DeItaone) | *Walter Bloomberg：独立快讯聚合号，不是彭博官方账号；只作提醒，采用前追溯原始来源 | 2026-12-30 22:46 |
+| 实物资金流 | [@InProved_Metals](https://x.com/InProved_Metals) | 自称实物贵金属交易员的第三方账号：上海金溢价、SGE/SHFE、经香港进口、伦敦金库可用量估算；数值须回官方数据核对 | 2026-12-31 01:12 |
+| 实物资金流 | [@JanGold_](https://x.com/JanGold_) | Jan Nieuwenhuijs：独立黄金研究者，跟踪央行与实物黄金；同时发布加密货币内容，只取有数据依据的黄金帖 | 2026-12-31 01:03 |
+
+- **备选**：官方宏观数据可看 [@BLS_gov](https://x.com/BLS_gov)（CPI、非农）和 [@BIS_org](https://x.com/BIS_org)；[@FirstSquawk](https://x.com/FirstSquawk) 是快讯聚合；[@KobeissiLetter](https://x.com/KobeissiLetter) 是市场评论和二手汇总，不作一手来源；[@KitcoNewsNOW](https://x.com/KitcoNewsNOW) 提供贵金属行业新闻，其中机构预测属于观点。
+- **信任顺序**：官方原文和官方数据 ＞ 一线记者署名报道 ＞ 机构分析师观点 ＞ 快讯聚合与评论。同一条新闻被多个账号转发只算一个来源。
+- **不采用**：没有原始链接的标题党、长期单边看多或看空的喊单、付费带单和截图传闻；未获 CME 或交易所公告证实的「COMEX 违约」「金库即将耗尽」等说法。Registered 转为 Eligible 不一定是黄金流出，须同时看两类库存合计。核对账号拼写：例如 `@LBMA` 和 `@TheLBMA` 都不是伦敦金银市场协会，伦敦金库数据直接看 LBMA 官网；本次也遇到多个与知名分析师同名但无关的账号。
+
+#### 2.6.2 免费官方新闻与伦敦市场数据
+
+| 来源 | 频率与口径 | 用途 |
+|---|---|---|
+| [美联储官员讲话 RSS](https://www.federalreserve.gov/feeds/speeches.xml) | 随讲话发布 | 第一层政策语气判断；与 FOMC 声明、纪要一起判断鹰鸽变化 |
+| [BIS 全球央行讲话 RSS](https://www.bis.org/doclist/cbspeeches.rss) | 随收录更新，含全球主要央行讲话；BIS 另有[历史全文数据包](https://www.bis.org/speeches/central-bank/download) | 补充其他央行口径；历史数据包可供研究 |
+| [LBMA 伦敦金库库存](https://www.lbma.org.uk/prices-and-data/london-vault-data) | 月频，次月公布 | 伦敦实物库存背景；不能与 COMEX 库存混为一套序列 |
+| [英格兰银行托管黄金](https://www.bankofengland.co.uk/statistics/gold) | 月频 | 伦敦托管存量背景；与 LBMA 伦敦库存有重叠，两者不相加 |
+
+**黄金拆借利率**：LBMA 已于 2015 年 1 月停止发布 GOFO。目前没有免费的伦敦 OTC 黄金拆借利率日频数据，实际拆借与掉期报价需查 Bloomberg、LSEG 等付费终端。可按下列方式自算隐含拆借利率，并明确标为估算值：
+
+```text
+COMEX 隐含远期利率（年化） = (F_远 / F_近 − 1) × 360 / 两合约到期日相隔天数
+                         或 (F / S − 1) × 360 / 剩余天数
+隐含拆借利率 ≈ 同期限美元利率 − COMEX 隐含远期利率
+```
+
+美元利率免费来源为纽约联储或 FRED 的 `SOFR`。SOFR 是隔夜利率，期货远期期限通常更长，两者期限不一致会带来误差，也会忽略仓储成本；S 可用同步 XAU 现货，只能用 PAXG 时注明。隐含拆借利率明显上升或期货出现逆价差，可提示现货偏紧，需结合 LBMA 和 COMEX 库存确认。
+
+#### 2.6.3 GitHub 开源参考组件
+
+以下仓库只作实现参考，引入代码或依赖前先核对许可证、维护状态和数据使用条款。
+
+| 仓库 | 可参考的内容 | 对应位置 |
+|---|---|---|
+| [holdingxsxyz-af/cme-oi](https://github.com/holdingxsxyz-af/cme-oi) | 用 `curl_cffi` 获取 CME 每日未平仓量，并合并 CFTC COT | 2.5 COMEX P1；采集失败或不可用时回退官方数据，标注缺失 |
+| [dstrunin/fed-chirp](https://github.com/dstrunin/fed-chirp)；[gtfintechlab/fomc-hawkish-dovish](https://github.com/gtfintechlab/fomc-hawkish-dovish) | 前者汇总美联储官员讲话、FOMC 纪要并监测语气偏离；后者提供本地模型 `FOMC-RoBERTa`，可不调用 LLM 对鹰鸽语气分类 | 第一层政策语气；本地模型须固定版本并抽样核对 |
+| [Cheng-Huang/gold-dashboard](https://github.com/Cheng-Huang/gold-dashboard) | FRED `DFII10`、美元、COT、GLD，以及黄金与实际利率的 Z-score 背离 | 第一层宏观体制 |
+| [akfamily/akshare `spot_sge.py`](https://github.com/akfamily/akshare/blob/main/akshare/spot/spot_sge.py)；[PlevanTem/Trade-Accumulated-Gold-CN](https://github.com/PlevanTem/Trade-Accumulated-Gold-CN) | 前者获取上金所 Au99.99、Au(T+D) 和上海金基准价；后者提示北京时间 15:30 上金所收盘后，上海金与国际金价的时间错位 | 2.5 上海金溢价 P0 |
+| [ThaiTrevor/gold-mcp](https://github.com/ThaiTrevor/gold-mcp) | PAXG 与黄金行情、宏观相关性、季节性、本币金价溢价的工具封装 | 第一、二层研究参考；不引入新交易品种 |
+| [TradingTPSL/Trading-Strategies-TPSL.si](https://github.com/TradingTPSL/Trading-Strategies-TPSL.si)；[kamalmosadegh/gold-suite](https://github.com/kamalmosadegh/gold-suite) | 伦敦盘突破亚盘区间、伦敦与纽约关键时段（killzone）、分时段统计 | 仅借鉴第二层时段切分与归因；不采用其日内短线交易方式，不改变低频和成本约束 |
+
+#### 2.6.4 日频体制与消息检查的六条判断规则
+
+以下是待验证的经验规则。建议阈值只用于 Phase 1 影子记录，确定后冻结，不直接触发交易。输入缺失或过期时，该条记为「不可判断」。
+
+| # | 规则 | 可核对数据与判定 |
+|---|---|---|
+| 1 | 实际利率、美元与金价的背离 | 取对齐交易日的 5 日和 20 日变化：FRED `DFII10`、DXY、GLD（或 PAXG）。实际利率和美元都下行且金价上涨，支持 `MACRO_BULL`；两者都上行且金价下跌，支持 `MACRO_BEAR`。DFII10 20 日上行超过 10 bp 或 DXY 20 日上涨超过 1%，而金价 20 日仍未下跌，标记为「抗宏观逆风」线索；还需央行购金、上海金溢价或 ETF 流入至少两项确认，才归因于配置或实物买盘。也可参考 Cheng-Huang/gold-dashboard 的滚动 Z-score，固定窗口后使用 |
+| 2 | ETF 资金流与价格背离 | 按同一 5 个交易日比较 GLD、IAU 吨数和国内黄金 ETF 份额变化与金价。金价下跌而 ETF 连续 3 个或以上交易日净流入，记为配置盘逢低买入线索；金价上涨而 ETF 净流出，记为上涨缺乏配置资金确认。欧美与国内方向不同则分别记录。用持仓吨数或份额，不用 ETF 成交量代替资金流；缺失日不补零 |
+| 3 | 上海金溢价与时段交接 | 上海金溢价按 2.5.1 同步计算，15:30 后不拿旧的上海收盘价对比最新国际价。比较最近 5 个工作日各时段（沿用 2.2）的收益和相对成交量。欧盘或美盘下跌后，下一亚盘回补前一时段跌幅的一半以上，且上海金溢价高于自身 20 日中位数，记为亚洲时段承接线索；反之，亚盘上涨后被欧盘或美盘全部回吐，且溢价收窄，记为欧美时段逢高卖压线索。PAXG 分时段数据不能直接识别具体买卖方 |
+| 4 | COT 拥挤度与 COMEX 每日 OI | Managed Money 净持仓除以总 OI，计算过去 52 周分位数和 z 值；分位 ≥90% 或 z ≥1.5 记多头拥挤，分位 ≤10% 或 z ≤−1.5 记持仓极低。每日 OI 取全合约合计并剔除换月影响：价涨且 OI 增，倾向新增多头；价涨且 OI 减，倾向空头回补；价跌且 OI 增，倾向新增空头；价跌且 OI 减，倾向多头平仓。每一张合约都有买卖双方，OI 本身不能确定主动方，须结合下一期 COT 复核。拥挤不等于立即反转，只降低追多置信度 |
+| 5 | 美联储语气变化与事件静默 | 按 Fed 和 BIS 官方 RSS，将同一官员或多位官员的最新表态与前一次 FOMC 声明比较；不用单个标题判断转向。本地确定性分类可参考 FOMC-RoBERTa，并用 DFII10、DXY 的同向反应确认。仅依据已登记或公开可核对的日历，FOMC 决议及发布会、CPI、非农、重要美联储理事讲话进入 `EVENT_RISK`：沿用 2.1，未来一个交易日内有重大事件则不开新仓；公布后至少等待新闻发布完成、且出现 6 根已完成的 5m bar（30 分钟），FOMC 还须等发布会结束，重新标注后再评估。退出不受限制。日历为空时写「无本地记录」 |
+| 6 | 实物紧张需多项确认 | 隐含拆借利率、CME Registered 与 Eligible 合计库存、上海金溢价、LBMA 月度库存四类中，至少两类同步指向收紧，才记录 `PHYSICAL_TIGHTNESS`。月度库存只用于背景。只有单条 X 帖子或仅 Registered 下降时不标记；第一层记录反证和数据日期 |
+
+每日按「事件风险（5）→ 宏观（1、5）→ 资金流（2、3、4、6）」的顺序检查。至少两类相互独立的证据同向，才把结论写入 `drivers`；相反证据写入 `counter_evidence`。X 帖子不算独立的数据证据，需追溯到其引用的原始数据。事件风险优先于其他标签。
+
 ## 3. 平滑迁移与治理路径
 
 ### 3.1 基线保留
